@@ -1,14 +1,14 @@
 // ==UserScript==
 // @name         JKL Instagram Backup
 // @namespace    https://jkl.local/
-// @version      1.5.118
-// @description  TEST v1.5.118: independently verify accessible carousel children without claiming complete PROFILE coverage.
+// @version      1.5.119
+// @description  TEST v1.5.119: passive native Story SOLO proof, no speculative Story GraphQL replay.
 // @author       JKL
 // @homepageURL  https://github.com/JKL93sang/JKL-Instagram-Backup
 // @supportURL   https://github.com/JKL93sang/JKL-Instagram-Backup/issues
-// @source       https://github.com/JKL93sang/JKL-Instagram-Backup/blob/test/profile-carousel-verified-children-v1.5.118/JKL_Instagram_Backup.user.js
-// @updateURL    https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/test/profile-carousel-verified-children-v1.5.118/JKL_Instagram_Backup.user.js
-// @downloadURL  https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/test/profile-carousel-verified-children-v1.5.118/JKL_Instagram_Backup.user.js
+// @source       https://github.com/JKL93sang/JKL-Instagram-Backup/blob/test/story-solo-native-passive-v1.5.119/JKL_Instagram_Backup.user.js
+// @updateURL    https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/test/story-solo-native-passive-v1.5.119/JKL_Instagram_Backup.user.js
+// @downloadURL  https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/test/story-solo-native-passive-v1.5.119/JKL_Instagram_Backup.user.js
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @run-at       document-start
@@ -31,7 +31,7 @@
     'use strict';
 
     const APP = Object.freeze({
-        NAME: 'JKL Instagram Backup', VERSION: '1.5.118', TZ: 'Europe/Paris',
+        NAME: 'JKL Instagram Backup', VERSION: '1.5.119', TZ: 'Europe/Paris',
         DB: 'JKL_IG_BACKUP_DB_V1', SETTINGS: 'JKL_IG_BACKUP_SETTINGS_V1',
         APP_ID: '936619743392459', ASBD_ID: '359341',
         SCROLL_MIN: 3000, SCROLL_MAX: 5500, PROFILE_SCROLL_MIN: 450, PROFILE_SCROLL_MAX: 3200, PROFILE_SCROLL_POLL: 160, PROFILE_MAX_SCROLLS: 200, PROFILE_BOOTSTRAP_MAX_AGE_MS: 20000, REEL_MAX_SCROLLS: 5000, TAGGED_MAX_PAGES: 5000, TAGGED_HYDRATION_LIMIT: 16,
@@ -351,6 +351,8 @@
         highlightTrayUserId: '',
 
         storyReelDoc: '',
+        // Browser-native Story data: transient, target-bound; never persisted.
+        storyNativeByUsername: new Map(),
     };
 
     let ui = {};
@@ -4235,6 +4237,58 @@
             null
         );
     }
+    // Cache only successful Instagram-first-party Story data seen in the
+    // normal viewer. No script-created request or GraphQL replay is involved.
+    function captureNativeStoryReel(data, meta) {
+        const requested = meta?.variables?.reel_ids_arr;
+        if (!STORY_REEL_NAMES.has(String(meta?.friendly || '')) ||
+            !Array.isArray(requested) || requested.length !== 1 ||
+            !/^\d+$/.test(String(requested[0] || '')) ||
+            !data || typeof data !== 'object' ||
+            (Array.isArray(data.errors) && data.errors.length) ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired) {
+            return false;
+        }
+        const route = storyViewerRouteInfo(location.href);
+        const reels = storyReelRoot(data)?.reels_media;
+        if (!route || !Array.isArray(reels) || reels.length !== 1) return false;
+        const reel = reels[0], userId = String(requested[0]);
+        const actualReelId = hiId(reel?.id);
+        const owner = String(reel?.user?.pk || reel?.user?.id || '').split('_')[0];
+        const username = cleanUser(reel?.user?.username || '');
+        if (actualReelId !== userId || (owner && owner !== userId) ||
+            !username || route.username.toLowerCase() !== username.toLowerCase() ||
+            !Array.isArray(reel?.items) || reel.items.length < 1 ||
+            reel.items.length > 200) return false;
+        const ids = reel.items.map(normalizePk).map(String);
+        if (ids.some(x => !/^\d+$/.test(x)) ||
+            new Set(ids).size !== ids.length ||
+            reel.items.some(x => !storyItemAssetKeys(x).size)) return false;
+        const key = username.toLowerCase();
+        net.storyNativeByUsername.set(key, {
+            username:key, userId, reels:[reel], capturedAt:Date.now(),
+        });
+        if (net.storyNativeByUsername.size > 4)
+            net.storyNativeByUsername.delete(
+                net.storyNativeByUsername.keys().next().value);
+        return true;
+    }
+
+    function verifiedNativeStoryForViewer(username) {
+        const key = cleanUser(username).toLowerCase();
+        const route = storyViewerRouteInfo(location.href);
+        const captured = net.storyNativeByUsername.get(key);
+        if (!key || !route || route.username.toLowerCase() !== key ||
+            !captured || captured.username !== key ||
+            !/^\d+$/.test(String(captured.userId || '')) ||
+            !Number.isFinite(captured.capturedAt) ||
+            Date.now() - captured.capturedAt < 0 ||
+            Date.now() - captured.capturedAt > 120000 ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired)
+            return null;
+        return captured;
+    }
+
     function parseReq(
         url,
         method,
@@ -4923,7 +4977,9 @@
                                 GRID_NAMES.has(m.friendly) ||
                                 REEL_NAMES.has(m.friendly);
 
-                            if (!knownProfileQuery && !currentProfile()) {
+                            if (!knownProfileQuery &&
+                                !currentProfile() &&
+                                !STORY_REEL_NAMES.has(m.friendly)) {
                                 return;
                             }
 
@@ -4953,6 +5009,11 @@
                                     }
 
                                     const payloads = nativeGraphQLResponsePayloads(text);
+                                    if (Number(r.status || 0) === 200 &&
+                                        STORY_REEL_NAMES.has(m.friendly)) {
+                                        for (const data of payloads)
+                                            captureNativeStoryReel(data, m);
+                                    }
                                     if (!payloads.length &&
                                         Number(r.status || 0) === 200 &&
                                         knownProfileQuery) {
@@ -5141,6 +5202,7 @@
                             GRID_NAMES.has(meta.friendly) ||
                             REEL_NAMES.has(meta.friendly) ||
                             HIGHLIGHT_TRAY_NAMES.has(meta.friendly) ||
+                            STORY_REEL_NAMES.has(meta.friendly) ||
                             currentProfile()
                         )
                     ) {
@@ -5189,6 +5251,9 @@
                                     }
                                     for (const data of payloads) {
                                         if (!data) continue;
+                                    if (Number(this.status || 0) === 200 &&
+                                        STORY_REEL_NAMES.has(meta.friendly))
+                                        captureNativeStoryReel(data, meta);
                                     const hasGridConnection =
                                         !!keyedConnection(data, GRID_CONNECTION_KEY);
                                     const hasReelConnection =
@@ -11363,6 +11428,18 @@
         isHighlight = false,
         label = 'STORY'
     ) {
+        // Story SOLO must never replay a guessed GraphQL contract.
+        if (label === 'SINGLE STORY viewer') {
+            const route = storyViewerRouteInfo(location.href);
+            const native = route
+                ? verifiedNativeStoryForViewer(route.username) : null;
+            if (!native || native.userId !== String(reelId))
+                throw new Error(
+                    'SINGLE STORY: réponse native vérifiée indisponible ; ' +
+                    'aucune requête GraphQL supplémentaire effectuée.');
+            return native.reels;
+        }
+
         const doc =
             net.storyReelDoc ||
             APP.STORY_REEL_FALLBACK_DOC;
@@ -17408,15 +17485,17 @@
 
         const visibleBefore=storyVisibleAssetKey();
         const username=before.username;
-        let userId=String(state.username.toLowerCase()===username.toLowerCase()
-            ? state.userId||'' : '');
-        if(!/^\d+$/.test(userId)) {
-            // Only one verified profile HTML request, on deliberate click.
-            const profile=await fetchProfilePageMetadata(username);
-            userId=String(profile?.pk||profile?.id||'').split('_')[0];
-            if(!/^\d+$/.test(userId))
-                throw new Error('SINGLE STORY: ID du compte non confirmé.');
-        }
+        const native=verifiedNativeStoryForViewer(username);
+        if(!native)
+            throw new Error(
+                'SINGLE STORY: aucune Story native vérifiée pour le lecteur ; ' +
+                'aucune requête Instagram supplémentaire effectuée.');
+        const userId=native.userId;
+        if(!/^\d+$/.test(userId) ||
+            (state.username.toLowerCase()===username.toLowerCase() &&
+                /^\d+$/.test(String(state.userId||'')) &&
+                String(state.userId)!==userId))
+            throw new Error('SINGLE STORY: identité du compte contradictoire.');
         const reels=await fetchWebStoryReel(userId,false,'SINGLE STORY viewer');
         const reel=reels.find(x=>hiId(x?.id)===userId);
         if(!reel || !Array.isArray(reel.items) || reel.items.length===0)
