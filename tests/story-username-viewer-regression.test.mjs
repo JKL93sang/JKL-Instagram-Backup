@@ -132,17 +132,18 @@ const fetchStandaloneMediaInfo=async id=>{
 const resolveStoryViewerItem=new Function(
     'storyViewerRouteInfo','location','storyVisibleAssetKey',
     'state','verifiedNativeStoryForViewer','fetchWebStoryReel','hiId',
-    'normalizePk','storyItemAssetKeys','log','fetchStandaloneMediaInfo',
+    'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage','storyAssetKey',
     extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
 )(storyViewerRouteInfo,location,()=>currentlyVisible,
     {username:'b_kkaaa',userId:'45374661889'},
     ()=>({userId:'45374661889'}),
     fetchWebStoryReel,x=>x,x=>String(x?.pk||''),
-    storyItemAssetKeys,()=>{},fetchStandaloneMediaInfo);
+    storyItemAssetKeys,()=>{},x=>Boolean(x?.video_url),x=>x?.video_url||'',
+    x=>x?.display_url||'',storyAssetKey);
 
 calls=[];
-assert.deepEqual(await resolveStoryViewerItem(viewer),{pk:id1});
-assert.deepEqual(calls,[['reel','45374661889'],['media',id1]],
+assert.deepEqual(await resolveStoryViewerItem(viewer),story1);
+assert.deepEqual(calls,[['reel','45374661889']],
     'one server-authenticated item selected only on click');
 itemList=[story1,story2];currentlyVisible='';
 calls=[];
@@ -150,8 +151,8 @@ await assert.rejects(resolveStoryViewerItem(viewer),/non prouvée/);
 assert.deepEqual(calls,[['reel','45374661889']],
     'ambiguous multi-Story viewer must NEVER call a media download');
 currentlyVisible='/a/second.jpg';calls=[];
-assert.deepEqual(await resolveStoryViewerItem(viewer),{pk:id2});
-assert.deepEqual(calls,[['reel','45374661889'],['media',id2]],
+assert.deepEqual(await resolveStoryViewerItem(viewer),story2);
+assert.deepEqual(calls,[['reel','45374661889']],
     'multi-Story selection uses exact matching visible asset');
 currentlyVisible='/a/unrelated.jpg';calls=[];
 await assert.rejects(resolveStoryViewerItem(viewer),/non prouvée/);
