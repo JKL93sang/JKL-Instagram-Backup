@@ -1,0 +1,122 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+
+const src = fs.readFileSync(new URL('../JKL_Instagram_Backup.user.js', import.meta.url), 'utf8');
+function extract(name, async = false) {
+  const opening = '    ' + (async ? 'async function ' : 'function ') + name + '(';
+  const i = src.indexOf(opening);
+  assert.ok(i >= 0, 'Production function not found: '+name);
+  const j = src.indexOf('\n    }\n',i);
+  assert.ok(j > i, 'Unterminated function: '+name);
+  return src.slice(i,j+7);
+}
+const key='https://cdninstagram.com/media/item-one.jpg';
+const ownerId='23456789', username='testviewer';
+const location={origin:'https://www.instagram.com',
+  href:'https://www.instagram.com/stories/'+username+'/'};
+const route=v=> {
+  const u=new URL(String(v||''),location.origin);
+  const m=u.pathname.match(/^\/stories\/([A-Za-z0-9._]{1,30})\/?$/);
+  return m ? {username:m[1],kind:'story-viewer'} : null;
+};
+const state={apiUnhealthy:false,feedbackRequired:false,rateLimited:false,
+  username, userId:ownerId};
+const net={storyNativeByUsername:new Map()};
+const cleanUser=x=>String(x||'').replace(/[^A-Za-z0-9._]/g,'');
+const pk=v=>String(v?.pk||v?.id||'').split('_')[0];
+const sr=data=>data?.data?.xdt_api__v1__feed__reels_media||null;
+const capture=new Function('STORY_REEL_NAMES','storyViewerRouteInfo',
+  'storyReelRoot','state','location','hiId','cleanUser','normalizePk',
+  'storyItemAssetKeys','net',
+  extract('captureNativeStoryReel')+'\nreturn captureNativeStoryReel;'
+)(new Set(['PolarisStoriesV3ReelPageStandaloneQuery']),route,sr,state,
+  location,x=>String(x||'').replace(/^highlight:/,''),cleanUser,pk,
+  x=>new Set([x?.display_url||''].filter(Boolean)),net);
+const verify=new Function('cleanUser','storyViewerRouteInfo','location','net','state',
+  extract('verifiedNativeStoryForViewer')+'\nreturn verifiedNativeStoryForViewer;'
+)(cleanUser,route,location,net,state);
+const meta={friendly:'PolarisStoriesV3ReelPageStandaloneQuery',
+  variables:{reel_ids_arr:[ownerId]}};
+const one={pk:'999991',display_url:key};
+const reel={id:ownerId,user:{id:ownerId,username},items:[one]};
+const payload={data:{xdt_api__v1__feed__reels_media:{reels_media:[reel]}}};
+assert.equal(capture(payload,meta),true,'identical route, owner and native request must be accepted');
+assert.equal(verify(username)?.userId,ownerId);
+assert.equal(verify('another'),null,'foreign username cannot see native evidence');
+let outgoing=0;
+const fetchWebStoryReel=new Function('storyViewerRouteInfo','verifiedNativeStoryForViewer',
+  'location','net','APP','webRelayGql','storyReelsFromPayload','STORY_REEL_ROOT_KEY',
+  extract('fetchWebStoryReel',true)+'\nreturn fetchWebStoryReel;'
+)(route,verify,location,net,{STORY_REEL_FALLBACK_DOC:'1'},
+  async()=>{outgoing++;throw Error('UNEXPECTED GRAPHQL REQUEST');},()=>[],
+  'xdt_api__v1__feed__reels_media');
+assert.deepEqual((await fetchWebStoryReel(ownerId,false,'SINGLE STORY viewer'))?.[0]?.items,[one]);
+assert.equal(outgoing,0,'SOLO must never replay guessed GraphQL request');
+
+const resolver=new Function('storyViewerRouteInfo','location','storyVisibleAssetKey',
+  'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
+  'normalizePk','storyItemAssetKeys','log','fetchStandaloneMediaInfo',
+  extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
+)(route,location,()=>'/media/item-one.jpg',verify,state,
+  fetchWebStoryReel,x=>String(x),pk,x=>new Set(['/media/item-one.jpg']
+    .filter(()=>Boolean(x?.display_url))),()=>{},
+  async id=>({pk:id,display_url:key}));
+assert.deepEqual(await resolver({kind:'story-viewer',username}),{pk:'999991',display_url:key});
+assert.equal(outgoing,0,'even after media resolution no self-made GraphQL on SOLO');
+
+function scenario(label,mutate){
+  net.storyNativeByUsername.clear();
+  location.href='https://www.instagram.com/stories/'+username+'/';
+  state.apiUnhealthy=false;state.rateLimited=false;state.feedbackRequired=false;
+  const d=structuredClone(payload),m=structuredClone(meta);
+  mutate(d,m);
+  assert.equal(capture(d,m),false,label);
+  assert.equal(verify(username),null,label+' must not leave authorization');
+}
+scenario('wrong native query',(_d,m)=>m.friendly='UnrelatedGraphQL');
+scenario('wrong request owner',(_d,m)=>m.variables.reel_ids_arr=['888888']);
+scenario('extra requested profile',(_d,m)=>m.variables.reel_ids_arr.push('888888'));
+scenario('actual reel owner conflicts',d=>d.data.xdt_api__v1__feed__reels_media.reels_media[0].user.id='444444');
+scenario('viewer username mismatch',d=>d.data.xdt_api__v1__feed__reels_media.reels_media[0].user.username='someoneelse');
+scenario('missing username',d=>delete d.data.xdt_api__v1__feed__reels_media.reels_media[0].user.username);
+scenario('extra reel',d=>d.data.xdt_api__v1__feed__reels_media.reels_media.push(structuredClone(reel)));
+scenario('no items',d=>d.data.xdt_api__v1__feed__reels_media.reels_media[0].items=[]);
+scenario('no item ID',d=>delete d.data.xdt_api__v1__feed__reels_media.reels_media[0].items[0].pk);
+scenario('item missing asset URL',d=>delete d.data.xdt_api__v1__feed__reels_media.reels_media[0].items[0].display_url);
+scenario('partial server errors',d=>d.errors=[{message:'missing_required_variable_value'}]);
+scenario('wrong response shape',d=>{delete d.data.xdt_api__v1__feed__reels_media});
+scenario('duplicate IDs',d=>{
+  d.data.xdt_api__v1__feed__reels_media.reels_media[0].items.push(structuredClone(one));
+});
+net.storyNativeByUsername.clear();
+await assert.rejects(fetchWebStoryReel(ownerId,false,'SINGLE STORY viewer'),/aucune requête/);
+assert.equal(outgoing,0,'cache miss must also send ZERO GraphQL requests');
+await assert.rejects(resolver({kind:'story-viewer',username}),/aucune requête/);
+assert.equal(outgoing,0,'missing native data must fail before any new request');
+assert.equal(capture(payload,meta),true);
+const rec=net.storyNativeByUsername.get(username);
+rec.capturedAt=Date.now()-120001;
+assert.equal(verify(username),null,'stale Story response blocked');
+rec.capturedAt=Date.now()+10000;
+assert.equal(verify(username),null,'future timestamp blocked');
+rec.capturedAt=Date.now();
+location.href='https://www.instagram.com/stories/other/';
+assert.equal(verify(username),null,'route change invalidates native cache');
+location.href='https://www.instagram.com/stories/'+username+'/';
+state.rateLimited=true;
+assert.equal(verify(username),null,'429 circuit invalidates native cache');
+state.rateLimited=false;
+state.apiUnhealthy=true;
+assert.equal(verify(username),null,'API unhealthy circuit invalidates native cache');
+state.apiUnhealthy=false;
+state.feedbackRequired=true;
+assert.equal(verify(username),null,'feedback circuit invalidates native cache');
+assert.equal(outgoing,0);
+assert.match(src, /STORY_REEL_NAMES\.has\(m\.friendly\)[\s\S]*captureNativeStoryReel\(data, m\)/,
+  'native FETCH path must capture Story response');
+assert.match(src, /STORY_REEL_NAMES\.has\(meta\.friendly\)[\s\S]*captureNativeStoryReel\(data, meta\)/,
+  'native XHR path must capture Story response');
+assert.match(src, /label === 'SINGLE STORY viewer'/,
+  'only SOLO path must use native cache; do not silently alter main scan/Highlights');
+assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.119');
+console.log('PASS: passive Story SOLO with 0 GraphQL replay; 13 mismatches + stale/route/challenge fail closed');
