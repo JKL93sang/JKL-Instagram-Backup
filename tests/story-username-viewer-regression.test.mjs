@@ -131,12 +131,12 @@ const fetchStandaloneMediaInfo=async id=>{
 };
 const resolveStoryViewerItem=new Function(
     'storyViewerRouteInfo','location','storyVisibleAssetKey',
-    'state','fetchProfilePageMetadata','fetchWebStoryReel','hiId',
+    'state','verifiedNativeStoryForViewer','fetchWebStoryReel','hiId',
     'normalizePk','storyItemAssetKeys','log','fetchStandaloneMediaInfo',
     extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
 )(storyViewerRouteInfo,location,()=>currentlyVisible,
     {username:'b_kkaaa',userId:'45374661889'},
-    async()=>{throw Error('should use known verified account')},
+    ()=>({userId:'45374661889'}),
     fetchWebStoryReel,x=>x,x=>String(x?.pk||''),
     storyItemAssetKeys,()=>{},fetchStandaloneMediaInfo);
 
@@ -202,5 +202,5 @@ assert.equal(finalStatuses.at(-1)?.[1],'ok');
 
 assert.match(src,/resolveStoryViewerItem\(resolved\)/,
     'button click must resolve the viewer before invoking normal media-info downloader');
-assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.118');
-console.log('v1.5.118: actual username-only Firefox URL, overlay, single/multiple Story click-time verification and safe refusal — PASS');
+assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.119');
+console.log('v1.5.119: actual username-only Firefox URL, overlay, single/multiple Story click-time verification and safe refusal — PASS');
