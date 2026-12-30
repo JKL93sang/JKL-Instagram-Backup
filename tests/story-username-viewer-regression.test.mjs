@@ -120,7 +120,7 @@ const id1='4029055053167733140';
 const id2='4029055053167733141';
 const story1={pk:id1,display_url:'https://scontent.cdninstagram.com/a/first.jpg'};
 const story2={pk:id2,display_url:'https://scontent.cdninstagram.com/a/second.jpg'};
-let itemList=[story1], calls=[],currentlyVisible='';
+let itemList=[story1], calls=[],currentlyVisible='/a/first.jpg';
 let currentAccount='b_kkaaa';
 const fetchWebStoryReel=async userId=>{
     calls.push(['reel',userId]);
@@ -146,7 +146,7 @@ assert.deepEqual(calls,[['reel','45374661889'],['media',id1]],
     'one server-authenticated item selected only on click');
 itemList=[story1,story2];currentlyVisible='';
 calls=[];
-await assert.rejects(resolveStoryViewerItem(viewer),/ambigu/);
+await assert.rejects(resolveStoryViewerItem(viewer),/non prouvée/);
 assert.deepEqual(calls,[['reel','45374661889']],
     'ambiguous multi-Story viewer must NEVER call a media download');
 currentlyVisible='/a/second.jpg';calls=[];
@@ -154,7 +154,7 @@ assert.deepEqual(await resolveStoryViewerItem(viewer),{pk:id2});
 assert.deepEqual(calls,[['reel','45374661889'],['media',id2]],
     'multi-Story selection uses exact matching visible asset');
 currentlyVisible='/a/unrelated.jpg';calls=[];
-await assert.rejects(resolveStoryViewerItem(viewer),/ambigu/);
+await assert.rejects(resolveStoryViewerItem(viewer),/non prouvée/);
 assert.deepEqual(calls,[['reel','45374661889']]);
 location.href='https://www.instagram.com/stories/other/';
 calls=[];await assert.rejects(resolveStoryViewerItem(viewer),/ne correspond/);
