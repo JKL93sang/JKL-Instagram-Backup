@@ -17504,21 +17504,20 @@
         const items=reel.items.filter(x=>/^\d+$/.test(normalizePk(x)));
         if(items.length!==reel.items.length)
             throw new Error('SINGLE STORY: identité média absente dans la réponse.');
-        let selected;
-        if(items.length===1) {
-            selected=items[0];
-        } else {
-            const matches=visibleBefore
-                ? items.filter(x=>storyItemAssetKeys(x).has(visibleBefore))
-                : [];
-            if(matches.length!==1)
-                throw new Error('SINGLE STORY: plusieurs Stories, le média affiché est ambigu. Aucun téléchargement.');
-            selected=matches[0];
-        }
+        // Even a single native item must be the one currently visible.
+        // A once-valid cached Story cannot authorize a different slide.
+        const matches=visibleBefore
+            ? items.filter(x=>storyItemAssetKeys(x).has(visibleBefore))
+            : [];
+        if(matches.length!==1)
+            throw new Error(
+                'SINGLE STORY: Story affichée non prouvée par la réponse native ; '+
+                'aucun téléchargement.');
+        const selected=matches[0];
 
         const after=storyViewerRouteInfo(location.href);
         if(!after || after.username.toLowerCase()!==username.toLowerCase() ||
-            (items.length>1 && storyVisibleAssetKey()!==visibleBefore))
+            (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé pendant la vérification.');
 
         const id=normalizePk(selected);
@@ -17528,7 +17527,7 @@
         const item=await fetchStandaloneMediaInfo(id,'SINGLE STORY '+id);
         const finalRoute=storyViewerRouteInfo(location.href);
         if(!finalRoute || finalRoute.username.toLowerCase()!==username.toLowerCase() ||
-            (items.length>1 && storyVisibleAssetKey()!==visibleBefore))
+            (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé avant le téléchargement.');
         return item;
     }
