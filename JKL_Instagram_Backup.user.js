@@ -4263,7 +4263,11 @@
         const ids = reel.items.map(normalizePk).map(String);
         if (ids.some(x => !/^\d+$/.test(x)) ||
             new Set(ids).size !== ids.length ||
-            reel.items.some(x => !storyItemAssetKeys(x).size)) return false;
+            reel.items.some(x => {
+                const exactUrl = isVideo(x) ? bestVideo(x) : bestImage(x, false);
+                return !exactUrl || !storyAssetKey(exactUrl) ||
+                    !storyItemAssetKeys(x).size;
+            })) return false;
         const key = username.toLowerCase();
         net.storyNativeByUsername.set(key, {
             username:key, userId, reels:[reel], capturedAt:Date.now(),
@@ -17523,13 +17527,17 @@
         const id=normalizePk(selected);
         log('SINGLE STORY viewer verified: account='+username+
             ', items='+items.length+', id='+id+'.');
-        // Keep full media-info, filenames and all-or-nothing downloader.
-        const item=await fetchStandaloneMediaInfo(id,'SINGLE STORY '+id);
+        // Native authenticated item already contains the exact URL.
+        // No synthetic Relay and no extra media-info request is needed.
+        const exactUrl=isVideo(selected)
+            ? bestVideo(selected) : bestImage(selected,false);
+        if(!exactUrl || !storyAssetKey(exactUrl))
+            throw new Error('SINGLE STORY: média natif non téléchargeable, aucune requête supplémentaire.');
         const finalRoute=storyViewerRouteInfo(location.href);
         if(!finalRoute || finalRoute.username.toLowerCase()!==username.toLowerCase() ||
             (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé avant le téléchargement.');
-        return item;
+        return selected.user ? selected : {...selected,user:reel.user};
     }
 
     async function downloadSingleTarget(
