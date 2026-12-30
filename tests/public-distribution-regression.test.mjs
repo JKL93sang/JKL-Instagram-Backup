@@ -77,7 +77,7 @@ const appVersion =
 assert.ok(metadataVersion);
 assert.equal(metadataVersion, '1.5.119');
 assert.equal(metadataVersion, appVersion);
-assert.match(meta('description'), /TEST v1\.5\.118/i,
+assert.match(meta('description'), /TEST v1\.5\.119/i,
     'This branch must be clearly labeled TEST');
 
 
