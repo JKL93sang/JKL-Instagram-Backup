@@ -17537,7 +17537,7 @@
         if(!finalRoute || finalRoute.username.toLowerCase()!==username.toLowerCase() ||
             (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé avant le téléchargement.');
-        return selected.user ? selected : {...selected,user:reel.user};
+        return selected.user || !reel.user ? selected : {...selected,user:reel.user};
     }
 
     async function downloadSingleTarget(
