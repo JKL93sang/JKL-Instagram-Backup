@@ -81,6 +81,9 @@ jobs:
       - name: Story direct-permalink SOLO viewport and private-account safety regression
         run: node tests/story-floating-private-scan-regression.test.mjs
 
+      - name: Passive first-party Story SOLO cache, zero synthetic GraphQL and fail-closed regression
+        run: node tests/story-solo-passive-native-v1-5-119.test.mjs
+
       - name: Story username-only Firefox URL, visible-item selection and click-time safety
         run: node tests/story-username-viewer-regression.test.mjs
 
