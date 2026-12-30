@@ -27,11 +27,16 @@ const pk=v=>String(v?.pk||v?.id||'').split('_')[0];
 const sr=data=>data?.data?.xdt_api__v1__feed__reels_media||null;
 const capture=new Function('STORY_REEL_NAMES','storyViewerRouteInfo',
   'storyReelRoot','state','location','hiId','cleanUser','normalizePk',
-  'storyItemAssetKeys','net',
+  'storyItemAssetKeys','net','isVideo','bestVideo','bestImage','storyAssetKey',
   extract('captureNativeStoryReel')+'\nreturn captureNativeStoryReel;'
 )(new Set(['PolarisStoriesV3ReelPageStandaloneQuery']),route,sr,state,
   location,x=>String(x||'').replace(/^highlight:/,''),cleanUser,pk,
-  x=>new Set([x?.display_url||''].filter(Boolean)),net);
+  x=>new Set([x?.display_url||''].filter(Boolean)),net,
+  x=>Boolean(x?.video_url),x=>x?.video_url||'',
+  x=>x?.display_url||'',x=> {
+    try {const u=new URL(String(x||''));return u.hostname.endsWith('cdninstagram.com')?u.pathname:'';}
+    catch{return '';}
+  });
 const verify=new Function('cleanUser','storyViewerRouteInfo','location','net','state',
   extract('verifiedNativeStoryForViewer')+'\nreturn verifiedNativeStoryForViewer;'
 )(cleanUser,route,location,net,state);
@@ -55,13 +60,16 @@ assert.equal(outgoing,0,'SOLO must never replay guessed GraphQL request');
 
 const resolver=new Function('storyViewerRouteInfo','location','storyVisibleAssetKey',
   'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
-  'normalizePk','storyItemAssetKeys','log','fetchStandaloneMediaInfo',
+  'normalizePk','storyItemAssetKeys','log',
+  'isVideo','bestVideo','bestImage','storyAssetKey',
   extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
 )(route,location,()=>'/media/item-one.jpg',verify,state,
   fetchWebStoryReel,x=>String(x),pk,x=>new Set(['/media/item-one.jpg']
     .filter(()=>Boolean(x?.display_url))),()=>{},
-  async id=>({pk:id,display_url:key}));
-assert.deepEqual(await resolver({kind:'story-viewer',username}),{pk:'999991',display_url:key});
+  x=>Boolean(x?.video_url),x=>x?.video_url||'',x=>x?.display_url||'',
+  x=>new URL(String(x||'')).pathname);
+assert.deepEqual(await resolver({kind:'story-viewer',username}),
+  {pk:'999991',display_url:key,user:reel.user});
 assert.equal(outgoing,0,'even after media resolution no self-made GraphQL on SOLO');
 
 function scenario(label,mutate){
