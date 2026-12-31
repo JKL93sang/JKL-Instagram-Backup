@@ -28,10 +28,11 @@ const storyReelRoot=prod('storyReelRoot',['STORY_REEL_ROOT_KEY'])(
 );
 const names=new Set(['PolarisStoriesV3ReelPageStandaloneQuery']);
 const hiId=x=>String(x||'').replace(/^highlight:/,'');
+const candidate=prod('nativeStoryRequestCandidate')();
 const capture=prod('captureNativeHighlightReel',[
-  'STORY_REEL_NAMES','state','cleanUser','hiId','storyReelRoot',
+  'nativeStoryRequestCandidate','state','cleanUser','hiId','storyReelRoot',
   'normalizePk','isVideo','bestVideo','bestImage','storyAssetKey','net'
-])(names,state,cleanUser,hiId,storyReelRoot,normalizePk,
+])(candidate,state,cleanUser,hiId,storyReelRoot,normalizePk,
   isVideo,bestVideo,bestImage,storyAssetKey,net);
 const verify=prod('verifiedNativeStoryForScan',[
   'cleanUser','state','hiId','net'
@@ -63,7 +64,10 @@ function scenario(label,mutate){
   assert.equal(net.storyNativeHighlightById.size,0,
     label+' must not authorize a Highlight');
 }
-scenario('wrong native query',(_d,m)=>m.friendly='Unrelated');
+assert.equal(capture(response,{...meta,friendly:'RenamedFirstPartyHighlight'}),true,
+  'native Highlight root + exact owner/ID may survive GraphQL operation rename');
+net.storyNativeHighlightById.clear();
+scenario('missing native Highlight root',d=>delete d.data.xdt_api__v1__feed__reels_media);
 scenario('wrong highlight request',(_d,m)=>m.variables.reel_ids_arr=['highlight:987650002']);
 scenario('multiple highlight requests',(_d,m)=>m.variables.reel_ids_arr.push('highlight:987650002'));
 scenario('numeric Story request not a Highlight',(_d,m)=>m.variables.reel_ids_arr=[uid]);
