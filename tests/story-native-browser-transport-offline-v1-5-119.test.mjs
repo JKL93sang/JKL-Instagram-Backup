@@ -35,7 +35,7 @@ const invalidate=prod('invalidateNativeStoryRequestedReel',[
   'STORY_REEL_NAMES','net','hiId'
 ])(names,net,x=>String(x||'').replace(/^highlight:/,''));
 const capture=prod('captureNativeStoryReel',[
-  'STORY_REEL_NAMES','storyViewerRouteInfo','storyReelRoot','state',
+  'STORY_REEL_NAMES','storyActiveRouteInfo','storyReelRoot','state',
   'location','hiId','cleanUser','normalizePk','storyItemAssetKeys','net',
   'isVideo','bestVideo','bestImage','storyAssetKey'
 ])(names,route,storyReelRoot,state,location,x=>String(x),cleanUser,
