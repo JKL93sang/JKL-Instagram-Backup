@@ -4254,12 +4254,29 @@
         if (!route || !Array.isArray(reels) || reels.length !== 1) return false;
         const reel = reels[0], userId = String(requested[0]);
         const actualReelId = hiId(reel?.id);
-        const owner = String(reel?.user?.pk || reel?.user?.id || '').split('_')[0];
-        const username = cleanUser(reel?.user?.username || '');
-        if (actualReelId !== userId || (owner && owner !== userId) ||
-            !username || route.username.toLowerCase() !== username.toLowerCase() ||
+        // Instagram uses both reel.user and reel.owner representations.
+        // Never accept two contradictory owners, or a foreign child.
+        const owners = [reel?.user, reel?.owner]
+            .filter(x => x && typeof x === 'object');
+        const ownerIds = owners.map(x =>
+            String(x?.pk || x?.id || '').split('_')[0]).filter(Boolean);
+        const usernames = owners.map(x =>
+            cleanUser(x?.username || '').toLowerCase()).filter(Boolean);
+        const username = usernames[0] || '';
+        if (actualReelId !== userId ||
+            ownerIds.some(id => id !== userId) ||
+            !username ||
+            usernames.some(name => name !== username) ||
+            route.username.toLowerCase() !== username ||
             !Array.isArray(reel?.items) || reel.items.length < 1 ||
-            reel.items.length > 200) return false;
+            reel.items.length > 200 ||
+            reel.items.some(item =>
+                [item?.user, item?.owner].filter(Boolean).some(owner => {
+                    const id = String(owner?.pk || owner?.id || '').split('_')[0];
+                    const name = cleanUser(owner?.username || '').toLowerCase();
+                    return (id && id !== userId) ||
+                        (name && name !== username);
+                }))) return false;
         const ids = reel.items.map(normalizePk).map(String);
         if (ids.some(x => !/^\d+$/.test(x)) ||
             new Set(ids).size !== ids.length ||
@@ -17537,7 +17554,10 @@
         if(!finalRoute || finalRoute.username.toLowerCase()!==username.toLowerCase() ||
             (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé avant le téléchargement.');
-        return selected.user || !reel.user ? selected : {...selected,user:reel.user};
+        // A proven reel.owner is a valid native owner fallback.
+        const verifiedOwner = reel.user || reel.owner;
+        return selected.user || !verifiedOwner
+            ? selected : {...selected, user:verifiedOwner};
     }
 
     async function downloadSingleTarget(
