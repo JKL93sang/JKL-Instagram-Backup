@@ -2,7 +2,7 @@
 
 ## Real Firefox source evidence (2026-11-13)
 
-Private TXT/JSON analyzed in ChatGPT, **not uploaded to GitHub**: `b_kkaaa - Instagram Backup Logs - 2026-11-13_19-27-56.txt` and `b_kkaaa - Instagram Backup Manifest(8).json`.
+Private TXT/JSON analyzed in ChatGPT, **not uploaded to GitHub**: `[private-profile-redacted] - Instagram Backup Logs - 2026-11-13_19-27-56.txt` and `[private-profile-redacted] - Instagram Backup Manifest(8).json`.
 
 - Experimental v1.5.116 captures native `initial=1, continuation=10, lastHasNext=false`, and `native=121` target-scoped roots (114 POST + 7 REEL), confirming the original 10 missing historical parent identities. This reproduces the sanitized HAR.
 - 170 current queued media records = 163 POST media + 7 REEL media, up from 147 records in v1.5.115; **all 147 earlier IDs are included**, 23 newly captured POST media are already known in the prior 836-receipt historical ledger, and **all unchanged records keep the same archive path**.
