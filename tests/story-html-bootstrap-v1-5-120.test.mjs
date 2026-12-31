@@ -62,7 +62,7 @@ assert.equal(bootstrap(username,photoId,storyAssetKey(photoUrl),positiveDiag)?.s
   'HTML_BOOTSTRAP_VISIBLE_ONLY','same owner + exact visible photo accepted');
 assert.deepEqual(positiveDiag,{
   scripts:1,markers:1,structuredReels:1,
-  ownerMatches:1,visibleMatches:1,distinctMatches:1,
+  ownerMatches:1,visibleMatches:1,permalinkMatches:0,distinctMatches:1,
 },'only bounded counts, no URL or identity in local diagnostic');
 assert.doesNotMatch(JSON.stringify(positiveDiag),/fixtureprofile|scontent|90000000001|token/);
 location.href='https://www.instagram.com/stories/'+username+'/'+videoId+'/';
@@ -82,7 +82,22 @@ assert.equal(wrongAssetDiag.ownerMatches,1);
 assert.equal(wrongAssetDiag.visibleMatches,0);
 assert.equal(wrongAssetDiag.distinctMatches,0);
 assert.equal(wrongAssetDiag.markers,1);
-assert.equal(bootstrap(username,photoId,''),null);
+const directIdDiag={};
+assert.equal(bootstrap(username,photoId,'',directIdDiag)?.reels[0].items[0].pk,photoId,
+  'numeric permalink + exact authenticated HTML item must work even with NO DOM CDN asset');
+assert.equal(directIdDiag.scripts,1,
+  'real diagnostic must inspect inline HTML when visible=0 on numeric Story');
+assert.equal(directIdDiag.permalinkMatches,1);
+assert.equal(directIdDiag.visibleMatches,0);
+// Username-only URLs have no media ID: never adopt HTML without visual proof.
+location.href='https://www.instagram.com/stories/'+username+'/';
+const usernameDiag={};
+assert.equal(bootstrap(username,'','',usernameDiag),null,
+  'username-only viewer still refuses without exact visible asset');
+assert.equal(usernameDiag.scripts,0);
+location.href='https://www.instagram.com/stories/'+username+'/'+photoId+'/';
+assert.equal(bootstrap(username,'', ''),null,
+  'numeric route without a matching expected ID never authorizes a file');
 
 const target={kind:'story',username,mediaId:photoId};
 const visible={key:storyAssetKey(photoUrl)};
