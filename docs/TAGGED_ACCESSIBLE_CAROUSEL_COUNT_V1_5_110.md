@@ -30,7 +30,7 @@ The UI diagnostics includes `TAGGED count hints`; JSON export `diagnostics.tagge
 
 ## Limits preserved
 
-- Private PROFILE `110/122` remains independently `INCOMPLETE`, so the actual @b_kkaaa full scan cannot become `COMPLETE` from this TAGGED change alone.
+- Private PROFILE `110/122` remains independently `INCOMPLETE`, so the actual @[private-profile-redacted] full scan cannot become `COMPLETE` from this TAGGED change alone.
 - Historical `downloadedAt` receipts are **not evidence of physical files on disk** or a currently accessible fourth media item.
 - Only the existing single, same-origin, authenticated media-info hydration is used. No hidden/private-access bypass, no undocumented endpoint guess, no retries beyond existing budget, no real media URL in logs, no changes to stable Story SOLO.
 - Need to validate on the actual authorized Firefox session before the experimental branch can be promoted to `main`.
