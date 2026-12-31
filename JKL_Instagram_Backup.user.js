@@ -17713,8 +17713,8 @@
         // usernames, cookies or source fragments.
         if (diagnostic) Object.assign(diagnostic,{
             scripts:0, markers:0, structuredReels:0,
-            ownerMatches:0, visibleMatches:0, permalinkMatches:0,
-            distinctMatches:0,
+            ownerMatches:0, idMatches:0, visibleMatches:0,
+            permalinkMatches:0, distinctMatches:0,
         });
         const route=storyActiveRouteInfo(location.href);
         const user=cleanUser(username).toLowerCase();
@@ -17778,6 +17778,7 @@
                             const name=cleanUser(x?.username||'').toLowerCase();
                             return (pk && pk!==reelId) || (name && name!==user);
                         })) continue;
+                        if (diagnostic) diagnostic.idMatches++;
                         const mediaUrl=isVideo(item)
                             ? bestVideo(item) : bestImage(item,false);
                         // A visible CDN URL, when available, must match.
@@ -17825,6 +17826,16 @@
             verifiedBootstrapStoryForViewer(
                 username,expectedId,visibleBefore,diagnostic);
         if(!native) {
+            // A matching numeric item and owner EXISTS in the HTML, but
+            // its CDN asset contradicts the visible one. NEVER let the
+            // generic DOM fallback download a different, unverified media.
+            if (visibleBefore && expectedId &&
+                diagnostic.idMatches>0 && diagnostic.visibleMatches===0) {
+                log('SINGLE STORY local proof conflict: numeric item verified '+
+                    'but visible CDN differs. No fallback.', 'warn');
+                throw new Error('SINGLE STORY: média affiché incompatible avec '+
+                    'l’identifiant et le propriétaire vérifiés. Aucun téléchargement.');
+            }
             // Generated locally on an existing click, with zero new
             // Instagram traffic and no private identifiers in the log.
             log('SINGLE STORY local proof absent: native=0, visible='+
@@ -17832,7 +17843,8 @@
                 (diagnostic.scripts||0)+', html_markers='+
                 (diagnostic.markers||0)+', html_reels='+
                 (diagnostic.structuredReels||0)+', owner_matches='+
-                (diagnostic.ownerMatches||0)+', asset_matches='+
+                (diagnostic.ownerMatches||0)+', id_matches='+
+                (diagnostic.idMatches||0)+', asset_matches='+
                 (diagnostic.visibleMatches||0)+', permalink_matches='+
                 (diagnostic.permalinkMatches||0)+', distinct_matches='+
                 (diagnostic.distinctMatches||0)+'.', 'warn');
