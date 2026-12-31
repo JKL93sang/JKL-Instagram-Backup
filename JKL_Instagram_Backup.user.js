@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         JKL Instagram Backup
 // @namespace    https://jkl.local/
-// @version      1.5.120
-// @description  v1.5.120: native and HTML-first Story SOLO with visible CDN fallback; offline-qualified, live unverified.
+// @version      1.5.121
+// @description  DRAFT v1.5.121: numeric Story permalink HTML proof without visible CDN; offline-only, not released.
 // @author       JKL
 // @homepageURL  https://github.com/JKL93sang/JKL-Instagram-Backup
 // @supportURL   https://github.com/JKL93sang/JKL-Instagram-Backup/issues
@@ -31,7 +31,7 @@
     'use strict';
 
     const APP = Object.freeze({
-        NAME: 'JKL Instagram Backup', VERSION: '1.5.120', TZ: 'Europe/Paris',
+        NAME: 'JKL Instagram Backup', VERSION: '1.5.121', TZ: 'Europe/Paris',
         DB: 'JKL_IG_BACKUP_DB_V1', SETTINGS: 'JKL_IG_BACKUP_SETTINGS_V1',
         APP_ID: '936619743392459', ASBD_ID: '359341',
         SCROLL_MIN: 3000, SCROLL_MAX: 5500, PROFILE_SCROLL_MIN: 450, PROFILE_SCROLL_MAX: 3200, PROFILE_SCROLL_POLL: 160, PROFILE_MAX_SCROLLS: 200, PROFILE_BOOTSTRAP_MAX_AGE_MS: 20000, REEL_MAX_SCROLLS: 5000, TAGGED_MAX_PAGES: 5000, TAGGED_HYDRATION_LIMIT: 16,
@@ -17713,14 +17713,21 @@
         // usernames, cookies or source fragments.
         if (diagnostic) Object.assign(diagnostic,{
             scripts:0, markers:0, structuredReels:0,
-            ownerMatches:0, visibleMatches:0, distinctMatches:0,
+            ownerMatches:0, idMatches:0, visibleMatches:0,
+            permalinkMatches:0, distinctMatches:0,
         });
         const route=storyActiveRouteInfo(location.href);
         const user=cleanUser(username).toLowerCase();
+        // Direct numeric Story URLs already provide the exact media ID.
+        // Requiring a DOM CDN URL BEFORE inspecting existing HTML disabled
+        // the entire bootstrap route for the observed 1.5.120 failure.
+        // Username-only viewers still MUST supply a visible CDN asset.
+        const permalinkProven=route?.kind==='story' &&
+            /^\d+$/.test(String(expectedId||'')) &&
+            String(route.mediaId)===String(expectedId);
         if (!route || route.username.toLowerCase()!==user ||
-            !visibleKey ||
-            (route.kind==='story' &&
-                String(route.mediaId||'')!==String(expectedId||'')) ||
+            (!visibleKey && !permalinkProven) ||
+            (route.kind==='story' && !permalinkProven) ||
             state.apiUnhealthy || state.rateLimited || state.feedbackRequired)
             return null;
         const scripts=document.querySelectorAll('script');
@@ -17771,13 +17778,30 @@
                             const name=cleanUser(x?.username||'').toLowerCase();
                             return (pk && pk!==reelId) || (name && name!==user);
                         })) continue;
+                        if (diagnostic) diagnostic.idMatches++;
                         const mediaUrl=isVideo(item)
                             ? bestVideo(item) : bestImage(item,false);
+                        // For this NEW numeric-permalink proof, accept only
+                        // actual Instagram CDN hosts, never instagram.com
+                        // HTML/API endpoints masquerading as media. Do not
+                        // issue any request to test candidate URLs.
+                        let mediaHost='';
+                        try { mediaHost=new URL(mediaUrl).hostname; }
+                        catch { continue; }
+                        if (!/(^|\.)(cdninstagram\.com|fbcdn\.net)$/i.test(mediaHost))
+                            continue;
+                        // A visible CDN URL, when available, must match.
+                        // If Firefox exposes no visible CDN, require instead
+                        // the numeric permalink plus this EXACT media PK,
+                        // verified owner and a native HTTPS CDN asset.
                         if (!storyAssetKey(mediaUrl) ||
-                            !storyItemAssetKeys(item).has(visibleKey))
+                            (visibleKey && !storyItemAssetKeys(item).has(visibleKey)))
                             continue;
                         const key=id+':'+storyAssetKey(mediaUrl);
-                        if (diagnostic) diagnostic.visibleMatches++;
+                        if (diagnostic) {
+                            if (visibleKey) diagnostic.visibleMatches++;
+                            else diagnostic.permalinkMatches++;
+                        }
                         found.set(key,{
                             userId:reelId,username:user,
                             reels:[{...reel,items:[item]}],
@@ -17811,6 +17835,16 @@
             verifiedBootstrapStoryForViewer(
                 username,expectedId,visibleBefore,diagnostic);
         if(!native) {
+            // A matching numeric item and owner EXISTS in the HTML, but
+            // its CDN asset contradicts the visible one. NEVER let the
+            // generic DOM fallback download a different, unverified media.
+            if (visibleBefore && expectedId &&
+                diagnostic.idMatches>0 && diagnostic.visibleMatches===0) {
+                log('SINGLE STORY local proof conflict: numeric item verified '+
+                    'but visible CDN differs. No fallback.', 'warn');
+                throw new Error('SINGLE STORY: média affiché incompatible avec '+
+                    'l’identifiant et le propriétaire vérifiés. Aucun téléchargement.');
+            }
             // Generated locally on an existing click, with zero new
             // Instagram traffic and no private identifiers in the log.
             log('SINGLE STORY local proof absent: native=0, visible='+
@@ -17818,8 +17852,10 @@
                 (diagnostic.scripts||0)+', html_markers='+
                 (diagnostic.markers||0)+', html_reels='+
                 (diagnostic.structuredReels||0)+', owner_matches='+
-                (diagnostic.ownerMatches||0)+', asset_matches='+
-                (diagnostic.visibleMatches||0)+', distinct_matches='+
+                (diagnostic.ownerMatches||0)+', id_matches='+
+                (diagnostic.idMatches||0)+', asset_matches='+
+                (diagnostic.visibleMatches||0)+', permalink_matches='+
+                (diagnostic.permalinkMatches||0)+', distinct_matches='+
                 (diagnostic.distinctMatches||0)+'.', 'warn');
             throw new Error(
                 'SINGLE STORY: aucune Story native vérifiée pour le lecteur ; ' +
@@ -17840,13 +17876,18 @@
         const items=reel.items.filter(x=>/^\d+$/.test(normalizePk(x)));
         if(items.length!==reel.items.length)
             throw new Error('SINGLE STORY: identité média absente dans la réponse.');
-        // Even a single native item must be the one currently visible.
-        // A once-valid cached Story cannot authorize a different slide.
-        const matches=visibleBefore
-            ? items.filter(x =>
-                (!expectedId || normalizePk(x)===expectedId) &&
-                storyItemAssetKeys(x).has(visibleBefore))
-            : [];
+        // Username-only viewers require an exact displayed CDN asset.
+        // For /stories/user/<numeric-id>/ with no CDN DOM proof (the real
+        // observed failure), allow ONLY the exact permalink media PK
+        // returned by an already-verified owner/reel and HTTPS asset.
+        // Never allow ID-only fallback when a visible CDN asset EXISTS
+        // but contradicts the selected Story.
+        const matches=items.filter(x=>
+            (!expectedId || normalizePk(x)===expectedId) &&
+            (visibleBefore
+                ? storyItemAssetKeys(x).has(visibleBefore)
+                : direct && /^\d+$/.test(expectedId) &&
+                    normalizePk(x)===expectedId));
         if(matches.length!==1)
             throw new Error(
                 'SINGLE STORY: Story affichée non prouvée par la réponse native ; '+

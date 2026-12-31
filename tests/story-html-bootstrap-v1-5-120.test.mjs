@@ -62,7 +62,7 @@ assert.equal(bootstrap(username,photoId,storyAssetKey(photoUrl),positiveDiag)?.s
   'HTML_BOOTSTRAP_VISIBLE_ONLY','same owner + exact visible photo accepted');
 assert.deepEqual(positiveDiag,{
   scripts:1,markers:1,structuredReels:1,
-  ownerMatches:1,visibleMatches:1,distinctMatches:1,
+  ownerMatches:1,idMatches:1,visibleMatches:1,permalinkMatches:0,distinctMatches:1,
 },'only bounded counts, no URL or identity in local diagnostic');
 assert.doesNotMatch(JSON.stringify(positiveDiag),/fixtureprofile|scontent|90000000001|token/);
 location.href='https://www.instagram.com/stories/'+username+'/'+videoId+'/';
@@ -79,10 +79,27 @@ const wrongAssetDiag={};
 assert.equal(bootstrap(username,photoId,storyAssetKey(posterUrl),wrongAssetDiag),null,
   'poster from another media cannot authorize a photo');
 assert.equal(wrongAssetDiag.ownerMatches,1);
+assert.equal(wrongAssetDiag.idMatches,1);
 assert.equal(wrongAssetDiag.visibleMatches,0);
 assert.equal(wrongAssetDiag.distinctMatches,0);
 assert.equal(wrongAssetDiag.markers,1);
-assert.equal(bootstrap(username,photoId,''),null);
+const directIdDiag={};
+assert.equal(bootstrap(username,photoId,'',directIdDiag)?.reels[0].items[0].pk,photoId,
+  'numeric permalink + exact authenticated HTML item must work even with NO DOM CDN asset');
+assert.equal(directIdDiag.scripts,1,
+  'real diagnostic must inspect inline HTML when visible=0 on numeric Story');
+assert.equal(directIdDiag.idMatches,1);
+assert.equal(directIdDiag.permalinkMatches,1);
+assert.equal(directIdDiag.visibleMatches,0);
+// Username-only URLs have no media ID: never adopt HTML without visual proof.
+location.href='https://www.instagram.com/stories/'+username+'/';
+const usernameDiag={};
+assert.equal(bootstrap(username,'','',usernameDiag),null,
+  'username-only viewer still refuses without exact visible asset');
+assert.equal(usernameDiag.scripts,0);
+location.href='https://www.instagram.com/stories/'+username+'/'+photoId+'/';
+assert.equal(bootstrap(username,'', ''),null,
+  'numeric route without a matching expected ID never authorizes a file');
 
 const target={kind:'story',username,mediaId:photoId};
 const visible={key:storyAssetKey(photoUrl)};
@@ -126,6 +143,25 @@ scripts.push({textContent:'window.__bbox = '+JSON.stringify(copy)+';'});
 assert.equal(bootstrap(username,videoId,visible.key),null,
   'two different CDN URLs for same rendered media are ambiguous, reject');
 scripts=[{textContent:bootstrapScript}];
+
+// An arbitrary URL on instagram.com is NOT a downloadable Story CDN
+// resource. In particular, the pre-existing storyAssetKey() accepts
+// instagram.com for display-equivalence checks; the new HTML permalink
+// admission must use the stricter actual CDN-host proof.
+const wrongHost=structuredClone(jsonWrap);
+wrongHost.__bbox.result.data.xdt_api__v1__feed__reels_media.reels_media[0]
+  .items[1].video_versions[0].url=
+    'https://www.instagram.com/api/v1/feed/reels_media/video.mp4';
+scripts=[{textContent:'window.__bbox = '+JSON.stringify(wrongHost)+';'}];
+assert.equal(bootstrap(username,videoId,'') ,null,
+  'a same-owner numeric Story must reject a non-CDN instagram.com API URL');
+wrongHost.__bbox.result.data.xdt_api__v1__feed__reels_media.reels_media[0]
+  .items[1].video_versions[0].url=
+    'https://cdninstagram.com.evil.example/v/video.mp4';
+scripts=[{textContent:'window.__bbox = '+JSON.stringify(wrongHost)+';'}];
+assert.equal(bootstrap(username,videoId,''),null,
+  'lookalike CDN suffix is not trusted');
+scripts=[{textContent:bootstrapScript}];
 const bad=structuredClone(jsonWrap);
 bad.__bbox.result.data.xdt_api__v1__feed__reels_media.reels_media[0].user.username='someoneelse';
 scripts=[{textContent:JSON.stringify(bad)}];
@@ -150,5 +186,5 @@ state.username=username;
 assert.equal(bootstrap(username,videoId,visible.key),null,
   'verified profile state with different user ID cannot be overridden by HTML');
 state.userId='';state.username='';
-assert.match(src,/@version\s+1\.5\.120/);
+assert.match(src,/@version\s+1\.5\.121/);
 console.log('PASS actual HTML bootstrap Story parser and resolver: same-page photo JPG and blob-video MP4, no network, strong owner/route/visibility, 13+ negative/ambiguity cases');

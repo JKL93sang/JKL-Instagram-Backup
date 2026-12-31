@@ -81,6 +81,12 @@ jobs:
       - name: Story direct-permalink SOLO viewport and private-account safety regression
         run: node tests/story-floating-private-scan-regression.test.mjs
 
+      - name: Real numeric Story permalink failure regression, no DOM CDN, exact HTML owner and media PK
+        run: node tests/story-numeric-permalink-no-visible-proof-regression.test.mjs
+
+      - name: Actual top-right Story overlay click path, dataset, capture event, SINGLE controller
+        run: node tests/story-topright-button-click-chain-offline.test.mjs
+
       - name: First-party Story HTML bootstrap, exact-photo and blob-video MP4 selection, offline
         run: node tests/story-html-bootstrap-v1-5-120.test.mjs
 
