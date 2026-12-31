@@ -60,11 +60,11 @@ assert.deepEqual((await fetchWebStoryReel(ownerId,false,'SINGLE STORY viewer'))?
 assert.equal(outgoing,0,'SOLO must never replay guessed GraphQL request');
 
 const resolver=new Function('storyActiveRouteInfo','location','storyVisibleAssetKey',
-  'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
+  'verifiedNativeStoryForViewer','verifiedBootstrapStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log',
   'isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
   extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
-)(route,location,()=>'/media/item-one.jpg',verify,state,
+)(route,location,()=>'/media/item-one.jpg',verify,()=>null,state,
   fetchWebStoryReel,x=>String(x),pk,x=>new Set(['/media/item-one.jpg']
     .filter(()=>Boolean(x?.display_url))),()=>{},
   x=>Boolean(x?.video_url),x=>x?.video_url||'',x=>x?.display_url||'',
