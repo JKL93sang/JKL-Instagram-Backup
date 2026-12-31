@@ -108,12 +108,20 @@ const getHighlightTrayWeb=prod('getHighlightTrayWeb',['net','state'])(net,state)
 await assert.rejects(getHighlightTrayWeb(),/couverture INCOMPLETE/,
   'missing tray must not construct an unverified GraphQL call');
 net.highlightTrayData={data:'first-party-tray'};
+net.highlightTraySeenAt=Date.now();
 assert.deepEqual(await getHighlightTrayWeb(),
   {data:net.highlightTrayData,source:'native-cache'});
 state.userId='9999999';
 await assert.rejects(getHighlightTrayWeb(),/couverture INCOMPLETE/,
   'wrong profile cannot reuse a native tray');
 state.userId=uid;
+net.highlightTraySeenAt=Date.now()-120001;
+await assert.rejects(getHighlightTrayWeb(),/couverture INCOMPLETE/,
+  'stale native Highlight tray must not prove full collection');
+net.highlightTraySeenAt=Date.now();
+net.highlightTrayData={errors:[{message:'partial failure'}]};
+await assert.rejects(getHighlightTrayWeb(),/couverture INCOMPLETE/,
+  'error-bearing native Highlight tray must not prove full collection');
 
 // Full scan functions preserve explicit INCOMPLETE rather than pretending
 // no stories/highlights exist when their native proof is absent.
