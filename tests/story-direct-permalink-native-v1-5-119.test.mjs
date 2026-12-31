@@ -39,12 +39,13 @@ const storyItemAssetKeys=prod('storyItemAssetKeys',['storyAssetKey','bestVideo',
 const storyReelRoot=prod('storyReelRoot',['STORY_REEL_ROOT_KEY'])(
  'xdt_api__v1__feed__reels_media'
 );
+const candidate=prod('nativeStoryRequestCandidate')();
 const capture=prod('captureNativeStoryReel',[
-  'STORY_REEL_NAMES','storyActiveRouteInfo','storyReelRoot','state',
+  'nativeStoryRequestCandidate','storyActiveRouteInfo','storyReelRoot','state',
   'location','hiId','cleanUser','normalizePk','storyItemAssetKeys','net',
-  'isVideo','bestVideo','bestImage','storyAssetKey'
-])(names,active,storyReelRoot,state,location,x=>String(x),cleanUser,normalizePk,
-  storyItemAssetKeys,net,isVideo,bestVideo,bestImage,storyAssetKey);
+  'isVideo','bestVideo','bestImage','storyAssetKey','currentProfile'
+])(candidate,active,storyReelRoot,state,location,x=>String(x),cleanUser,normalizePk,
+  storyItemAssetKeys,net,isVideo,bestVideo,bestImage,storyAssetKey,()=>'' );
 const verify=prod('verifiedNativeStoryForViewer',[
   'cleanUser','storyActiveRouteInfo','location','net','state'
 ])(cleanUser,active,location,net,state);
