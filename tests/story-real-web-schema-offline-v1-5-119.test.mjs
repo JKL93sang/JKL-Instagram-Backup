@@ -125,4 +125,33 @@ shown='https://scontent.cdninstagram.com/foreign/image.jpg';
 await assert.rejects(resolveStoryViewerItem({kind:'story-viewer',username}),
   /non prouvée/,'unknown displayed media never downloads anything');
 
+// Firefox may supply a blob: playback URL for a Story VIDEO. The native
+// HTTPS poster, not the opaque blob identity, must prove the selected reel.
+const poster='https://scontent.cdninstagram.com/v/video-poster.jpg';
+document.querySelectorAll=()=>[
+  {tagName:'VIDEO',currentSrc:'blob:https://www.instagram.com/abcdef',
+    poster,closest:()=>null,getBoundingClientRect:rect},
+  {tagName:'IMG',currentSrc:mediaUrl,src:mediaUrl,closest:()=>null,
+    getBoundingClientRect:()=>({left:500,top:200,right:820,bottom:690,
+      width:320,height:490})}
+];
+assert.equal(storyVisibleAssetKey(),storyAssetKey(poster),
+  'the visible blob-backed video must use its own exact CDN poster, not a background image');
+selected=await resolveStoryViewerItem({kind:'story-viewer',username});
+assert.equal(normalizePk(selected),'900001002',
+  'poster uniquely identifies the actual playing video');
+assert.equal(unexpectedNetwork,0);
+
+document.querySelectorAll=()=>[
+  {tagName:'VIDEO',currentSrc:'blob:https://www.instagram.com/abcdef',
+    poster:'',closest:()=>null,getBoundingClientRect:rect},
+  {tagName:'IMG',currentSrc:mediaUrl,src:mediaUrl,closest:()=>null,
+    getBoundingClientRect:()=>({left:500,top:200,right:820,bottom:690,
+      width:320,height:490})}
+];
+assert.equal(storyVisibleAssetKey(),'',
+  'an opaque video without a verified poster must not borrow a background image');
+await assert.rejects(resolveStoryViewerItem({kind:'story-viewer',username}),
+  /non prouvée/,'opaque video with no poster fails closed');
+assert.equal(unexpectedNetwork,0);
 console.log('PASS actual production native Story parser, image_versions2 / video_versions (no dimensions), visible selection and safe refusal, zero requests');
