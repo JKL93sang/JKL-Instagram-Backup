@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         JKL Instagram Backup
 // @namespace    https://jkl.local/
-// @version      1.5.120
-// @description  v1.5.120: native and HTML-first Story SOLO with visible CDN fallback; offline-qualified, live unverified.
+// @version      1.5.121
+// @description  DRAFT v1.5.121: numeric Story permalink HTML proof without visible CDN; offline-only, not released.
 // @author       JKL
 // @homepageURL  https://github.com/JKL93sang/JKL-Instagram-Backup
 // @supportURL   https://github.com/JKL93sang/JKL-Instagram-Backup/issues
@@ -31,7 +31,7 @@
     'use strict';
 
     const APP = Object.freeze({
-        NAME: 'JKL Instagram Backup', VERSION: '1.5.120', TZ: 'Europe/Paris',
+        NAME: 'JKL Instagram Backup', VERSION: '1.5.121', TZ: 'Europe/Paris',
         DB: 'JKL_IG_BACKUP_DB_V1', SETTINGS: 'JKL_IG_BACKUP_SETTINGS_V1',
         APP_ID: '936619743392459', ASBD_ID: '359341',
         SCROLL_MIN: 3000, SCROLL_MAX: 5500, PROFILE_SCROLL_MIN: 450, PROFILE_SCROLL_MAX: 3200, PROFILE_SCROLL_POLL: 160, PROFILE_MAX_SCROLLS: 200, PROFILE_BOOTSTRAP_MAX_AGE_MS: 20000, REEL_MAX_SCROLLS: 5000, TAGGED_MAX_PAGES: 5000, TAGGED_HYDRATION_LIMIT: 16,
@@ -17781,6 +17781,15 @@
                         if (diagnostic) diagnostic.idMatches++;
                         const mediaUrl=isVideo(item)
                             ? bestVideo(item) : bestImage(item,false);
+                        // For this NEW numeric-permalink proof, accept only
+                        // actual Instagram CDN hosts, never instagram.com
+                        // HTML/API endpoints masquerading as media. Do not
+                        // issue any request to test candidate URLs.
+                        let mediaHost='';
+                        try { mediaHost=new URL(mediaUrl).hostname; }
+                        catch { continue; }
+                        if (!/(^|\.)(cdninstagram\.com|fbcdn\.net)$/i.test(mediaHost))
+                            continue;
                         // A visible CDN URL, when available, must match.
                         // If Firefox exposes no visible CDN, require instead
                         // the numeric permalink plus this EXACT media PK,
