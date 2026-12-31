@@ -183,6 +183,26 @@ assert.equal(downloads[1].id,videoId);
 assert.equal(downloads[1].ext,'mp4');
 assert.equal(downloads[1].url,videoUrl);
 
+// When a CDN image is visibly present but disagrees with the verified
+// numeric Story media ID, stop. A DOM fallback must NEVER silently save
+// that unrelated image as the identified Story.
+const unrelated={
+  tagName:'IMG',
+  src:'https://scontent.cdninstagram.com/v/unrelated.jpg',
+  currentSrc:'https://scontent.cdninstagram.com/v/unrelated.jpg',
+  getBoundingClientRect:()=>({
+    left:735,top:65,width:450,height:850,right:1185,bottom:915,
+  }),
+  closest:()=>null,
+};
+mediaElements=[unrelated];
+location.href='https://www.instagram.com/stories/'+username+'/'+photoId+'/';
+await doClick();
+assert.equal(downloads.length,2,'conflicting visible CDN asset cannot be downloaded');
+assert.ok(logs.some(args=>String(args[0]).includes('local proof conflict')),
+  'exact HTML media versus visible asset mismatch must fail before DOM fallback');
+mediaElements=[];
+
 const previous=downloads.length;
 location.href='https://www.instagram.com/stories/'+username+'/';
 refresh();
