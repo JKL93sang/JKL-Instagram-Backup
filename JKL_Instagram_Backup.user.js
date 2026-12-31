@@ -349,6 +349,7 @@
         highlightTrayEndpoint: '',
         highlightTrayData: null,
         highlightTrayUserId: '',
+        highlightTraySeenAt: 0,
 
         storyReelDoc: '',
         // Browser-native Story data: transient, target-bound; never persisted.
@@ -5143,13 +5144,19 @@
 
                                         if (
                                             HIGHLIGHT_TRAY_NAMES.has(m.friendly) &&
-                                            hasHighlightTray &&
                                             targetsProfile
                                         ) {
-                                            net.highlightTrayData =
-                                                data;
-                                            net.highlightTrayUserId =
-                                                String(state.userId || '');
+                                            if (hasHighlightTray && !(
+                                                Array.isArray(data?.errors) &&
+                                                data.errors.length)) {
+                                                net.highlightTrayData = data;
+                                                net.highlightTrayUserId =
+                                                    String(state.userId || '');
+                                                net.highlightTraySeenAt = Date.now();
+                                            } else {
+                                                net.highlightTrayData = null;
+                                                net.highlightTraySeenAt = 0;
+                                            }
                                         }
 
                                         if (hasTaggedConnection) {
@@ -5377,13 +5384,19 @@
 
                                     if (
                                         HIGHLIGHT_TRAY_NAMES.has(meta.friendly) &&
-                                        hasHighlightTray &&
                                         targetsProfile
                                     ) {
-                                        net.highlightTrayData =
-                                            data;
-                                        net.highlightTrayUserId =
-                                            String(state.userId || '');
+                                        if (hasHighlightTray && !(
+                                            Array.isArray(data?.errors) &&
+                                            data.errors.length)) {
+                                            net.highlightTrayData = data;
+                                            net.highlightTrayUserId =
+                                                String(state.userId || '');
+                                            net.highlightTraySeenAt = Date.now();
+                                        } else {
+                                            net.highlightTrayData = null;
+                                            net.highlightTraySeenAt = 0;
+                                        }
                                     }
 
                                     if (hasTaggedConnection) {
@@ -11652,16 +11665,15 @@
     }
 
     async function getHighlightTrayWeb() {
+        // A stored tray from another user, an earlier page session or
+        // an error-bearing partial response is NOT server-end evidence.
+        const age = Date.now() - Number(net.highlightTraySeenAt || 0);
         const cached =
             net.highlightTrayData &&
-            String(
-                net.highlightTrayUserId ||
-                ''
-            ) ===
-                String(
-                    state.userId ||
-                    ''
-                )
+            String(net.highlightTrayUserId || '') === String(state.userId || '') &&
+            Number.isFinite(age) && age >= 0 && age <= 120000 &&
+            !(Array.isArray(net.highlightTrayData.errors) &&
+                net.highlightTrayData.errors.length)
                 ? net.highlightTrayData
                 : null;
 
