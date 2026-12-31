@@ -77,7 +77,7 @@ const trayConn=data=>data?.data?.[trayKey]||null;
 const belongs=meta=>String(meta?.variables?.user_id||'')===ownerId;
 let limits={rate:0,feedback:0,auth:0};
 const context={
-  window,XMLHttpRequest:FakeXHR,net,APP:{NAME:'Offline JKL test'},
+  window,XMLHttpRequest:FakeXHR,net,state,APP:{NAME:'Offline JKL test'},
   Headers,Request,URLSearchParams,console,
   parseReq,captureRelayContract:()=>{},HIGHLIGHT_TRAY_NAMES:trayNames,
   STORY_REEL_NAMES:names,nativeStoryRequestCandidate:candidate,GRID_NAMES:empty,REEL_NAMES:empty,
