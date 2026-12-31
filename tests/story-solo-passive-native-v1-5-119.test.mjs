@@ -61,13 +61,13 @@ assert.equal(outgoing,0,'SOLO must never replay guessed GraphQL request');
 const resolver=new Function('storyViewerRouteInfo','location','storyVisibleAssetKey',
   'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log',
-  'isVideo','bestVideo','bestImage','storyAssetKey',
+  'isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
   extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
 )(route,location,()=>'/media/item-one.jpg',verify,state,
   fetchWebStoryReel,x=>String(x),pk,x=>new Set(['/media/item-one.jpg']
     .filter(()=>Boolean(x?.display_url))),()=>{},
   x=>Boolean(x?.video_url),x=>x?.video_url||'',x=>x?.display_url||'',
-  x=>new URL(String(x||'')).pathname);
+  x=>new URL(String(x||'')).pathname,cleanUser);
 assert.deepEqual(await resolver({kind:'story-viewer',username}),
   {pk:'999991',display_url:key,user:reel.user});
 assert.equal(outgoing,0,'even after media resolution no self-made GraphQL on SOLO');
