@@ -69,6 +69,14 @@ visible=[el('video','blob:https://www.instagram.com/abcdef'),
   el('img','https://scontent.cdninstagram.com/v/test/background.jpg',small)];
 assert.equal(unit({kind:'story-viewer',username}),null,
   'poster/background is not a substitute for a blob video');
+const broad={left:600,right:1320,top:50,bottom:1030,width:720,height:980};
+const playing={left:760,right:1160,top:220,bottom:850,width:400,height:630};
+visible=[
+  el('img','https://scontent.cdninstagram.com/v/test/blurred-background.jpg',broad),
+  el('video','blob:https://www.instagram.com/abcdef',playing),
+];
+assert.equal(candidate(),null,
+  'a larger blurred background must not be downloaded instead of a central blob video');
 visible=[el('img','https://other.example.com/test.jpg')];
 assert.equal(candidate(),null,'non-Instagram CDN is never accepted');
 visible=[el('img','data:image/png;base64,aa')];
