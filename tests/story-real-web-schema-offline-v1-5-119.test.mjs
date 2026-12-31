@@ -97,9 +97,9 @@ const resolveStoryViewerItem=prod('resolveStoryViewerItem',[
   'storyViewerRouteInfo','location','storyVisibleAssetKey',
   'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage',
-  'storyAssetKey'
+  'storyAssetKey','cleanUser'
 ])(route,location,storyVisibleAssetKey,verify,state,fetchWebStoryReel,x=>String(x),
-  normalizePk,storyItemAssetKeys,()=>{},isVideo,bestVideo,bestImage,storyAssetKey);
+  normalizePk,storyItemAssetKeys,()=>{},isVideo,bestVideo,bestImage,storyAssetKey,cleanUser);
 let selected=await resolveStoryViewerItem({kind:'story-viewer',username});
 assert.equal(normalizePk(selected),'900001001');
 assert.equal(selected.user.username,username,'selected image must retain verified reel owner');
