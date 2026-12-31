@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         JKL Instagram Backup
 // @namespace    https://jkl.local/
-// @version      1.5.119
-// @description  v1.5.119: native-only Story and Highlights; offline-qualified, live unverified, strict INCOMPLETE.
+// @version      1.5.120
+// @description  v1.5.120: native and HTML-first Story SOLO with visible CDN fallback; offline-qualified, live unverified.
 // @author       JKL
 // @homepageURL  https://github.com/JKL93sang/JKL-Instagram-Backup
 // @supportURL   https://github.com/JKL93sang/JKL-Instagram-Backup/issues
@@ -31,7 +31,7 @@
     'use strict';
 
     const APP = Object.freeze({
-        NAME: 'JKL Instagram Backup', VERSION: '1.5.119', TZ: 'Europe/Paris',
+        NAME: 'JKL Instagram Backup', VERSION: '1.5.120', TZ: 'Europe/Paris',
         DB: 'JKL_IG_BACKUP_DB_V1', SETTINGS: 'JKL_IG_BACKUP_SETTINGS_V1',
         APP_ID: '936619743392459', ASBD_ID: '359341',
         SCROLL_MIN: 3000, SCROLL_MAX: 5500, PROFILE_SCROLL_MIN: 450, PROFILE_SCROLL_MAX: 3200, PROFILE_SCROLL_POLL: 160, PROFILE_MAX_SCROLLS: 200, PROFILE_BOOTSTRAP_MAX_AGE_MS: 20000, REEL_MAX_SCROLLS: 5000, TAGGED_MAX_PAGES: 5000, TAGGED_HYDRATION_LIMIT: 16,
@@ -17585,6 +17585,214 @@
         return new Set(variants.map(storyAssetKey).filter(Boolean));
     }
 
+    // Deliberate user-click fallback for the *currently displayed* Story.
+    // It does not claim an Instagram media ID, publication timestamp or
+    // complete archive. No Instagram API/GraphQL request is generated.
+    // A blob: video never falls back to its poster JPG.
+    function visibleStoryDomCandidate() {
+        const vw=Number(window.innerWidth||0), vh=Number(window.innerHeight||0);
+        if (vw<200 || vh<200) return null;
+        const visible=[...document.querySelectorAll('video,img')]
+            .filter(el=>{
+                if (el.closest?.('#jkl-igb,[aria-hidden="true"]')) return false;
+                const r=el.getBoundingClientRect?.();
+                return r && r.width>=140 && r.height>=180 &&
+                    r.right>0 && r.bottom>0 && r.left<vw && r.top<vh &&
+                    Math.abs((r.left+r.right)/2-vw/2)<=vw*.28;
+            })
+            .map(el=>{
+                const r=el.getBoundingClientRect();
+                const type=el.tagName?.toLowerCase();
+                const score=Math.max(0,Math.min(vw,r.right)-Math.max(0,r.left))*
+                    Math.max(0,Math.min(vh,r.bottom)-Math.max(0,r.top))*
+                    (type==='video'?1.15:1);
+                return {el,type,score};
+            })
+            .sort((a,b)=>b.score-a.score);
+        if (!visible.length || visible[0].score<=0 ||
+            (visible.length>1 && visible[1].score>=visible[0].score*.62))
+            return null;
+        // A central blob-backed video can be covered by a larger still
+        // image/background. Never download that image as the playing video.
+        if (visible.some(x=>{
+            if (x.type!=='video' || x.score < visible[0].score*.30)
+                return false;
+            const source=String(x.el.currentSrc||x.el.src||'');
+            return source.startsWith('blob:') || (!storyAssetKey(source) && !!source);
+        })) return null;
+        const {el,type}=visible[0];
+        if (!['img','video'].includes(type)) return null;
+        // Never reinterpret a blob-backed video as a photo merely because
+        // an overlay or video poster has an Instagram CDN URL.
+        const raw=String(el.currentSrc || el.src ||
+            el.getAttribute?.('src') || '');
+        if (!raw || raw.length>4096 || !storyAssetKey(raw))
+            return null;
+        let url;
+        try {url=new URL(raw);} catch {return null;}
+        const suffix=url.pathname.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
+        const ext=type==='video' ? (suffix==='mp4'?'mp4':'') :
+            ({jpg:'jpg',jpeg:'jpg',png:'png',webp:'webp'})[suffix] || '';
+        if (!ext) return null;
+        return {url:url.href,ext,type,assetKey:storyAssetKey(url.href)};
+    }
+
+    function visibleStoryDomUnit(target) {
+        const before=storyActiveRouteInfo(location.href);
+        if (!before || !['story','story-viewer'].includes(target?.kind) ||
+            before.kind!==target.kind ||
+            before.username.toLowerCase()!==String(target.username||'').toLowerCase() ||
+            (before.kind==='story' &&
+                before.mediaId!==String(target.mediaId||'')))
+            return null;
+        const first=visibleStoryDomCandidate();
+        const second=visibleStoryDomCandidate();
+        const after=storyActiveRouteInfo(location.href);
+        if (!first || !second || !after ||
+            first.url!==second.url || first.type!==second.type ||
+            before.kind!==after.kind ||
+            before.username.toLowerCase()!==after.username.toLowerCase() ||
+            (before.kind==='story' && before.mediaId!==after.mediaId))
+            return null;
+        // Local CDN-source fingerprint only. This is NOT a Story pk/id.
+        let hash=2166136261;
+        for (const char of first.assetKey)
+            hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
+        const fingerprint=hash.toString(16).padStart(8,'0');
+        const timestamp=Math.floor(Date.now()/1000);
+        const captureTime=new Date(timestamp*1000)
+            .toISOString().slice(11,19).replaceAll(':','-');
+        const user=cleanUser(before.username);
+        const token='source-'+fingerprint;
+        return {
+            // Deliberately empty: no verified Instagram media ID exists.
+            id:'', type:'STORY', username:user, timestamp,
+            ext:first.ext, url:first.url,
+            filename:sanitize(user)+' - STORY VISIBLE NON INDEXEE - '+
+                datePart(timestamp)+'_'+captureTime+' - '+token+'.'+first.ext,
+            visibleOnly:true,
+        };
+    }
+
+    // A public 2026 browser report independently demonstrated that
+    // Instagram's Story HTML can preload reels_media JSON even when its
+    // standalone API returns HTTP 500. Read ONLY the already-present,
+    // same-document inline scripts on an explicit Story SOLO click.
+    // No fetch, API replay, eval, script execution or persisted payload.
+    function storyBootstrapObjectAfterKey(text,keyEnd) {
+        const colon=text.indexOf(':',keyEnd);
+        if (colon<0 || colon-keyEnd>32) return null;
+        let begin=colon+1;
+        while (begin<text.length && /\s/.test(text[begin])) begin++;
+        if (text[begin]!=='{') return null;
+        let depth=0,inString=false,escaped=false;
+        const maxEnd=Math.min(text.length,begin+1500000);
+        for (let i=begin;i<maxEnd;i++) {
+            const c=text[i];
+            if (inString) {
+                if (escaped) escaped=false;
+                else if (c==='\\') escaped=true;
+                else if (c==='"') inString=false;
+                continue;
+            }
+            if (c==='"') inString=true;
+            else if (c==='{') depth++;
+            else if (c==='}') {
+                depth--;
+                if (depth===0) {
+                    try {return JSON.parse(text.slice(begin,i+1));}
+                    catch {return null;}
+                }
+            }
+        }
+        return null;
+    }
+
+    function verifiedBootstrapStoryForViewer(username, expectedId, visibleKey, diagnostic=null) {
+        // Counters ONLY: never retain or log JSON, URLs, media IDs,
+        // usernames, cookies or source fragments.
+        if (diagnostic) Object.assign(diagnostic,{
+            scripts:0, markers:0, structuredReels:0,
+            ownerMatches:0, visibleMatches:0, distinctMatches:0,
+        });
+        const route=storyActiveRouteInfo(location.href);
+        const user=cleanUser(username).toLowerCase();
+        if (!route || route.username.toLowerCase()!==user ||
+            !visibleKey ||
+            (route.kind==='story' &&
+                String(route.mediaId||'')!==String(expectedId||'')) ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired)
+            return null;
+        const scripts=document.querySelectorAll('script');
+        const marker='"xdt_api__v1__feed__reels_media"';
+        const found=new Map();
+        let scanned=0;
+        for (let n=0;n<Math.min(scripts.length,150);n++) {
+            const text=String(scripts[n]?.textContent||'');
+            // Cap both scanning work and individual JSON-object size.
+            if (!text || text.length>3500000) continue;
+            scanned+=text.length;
+            if (scanned>14000000) break;
+            if (diagnostic) diagnostic.scripts++;
+            let index=-1,count=0;
+            while (count++<12 && (index=text.indexOf(marker,index+1))>=0) {
+                if (diagnostic) diagnostic.markers++;
+                const root=storyBootstrapObjectAfterKey(text,index+marker.length);
+                if (!Array.isArray(root?.reels_media) ||
+                    root.reels_media.length<1 ||
+                    root.reels_media.length>20) continue;
+                for (const reel of root.reels_media) {
+                    if (diagnostic) diagnostic.structuredReels++;
+                    const owners=[reel?.user,reel?.owner]
+                        .filter(x=>x && typeof x==='object');
+                    const ids=owners.map(x=>
+                        String(x?.pk||x?.id||'').split('_')[0]).filter(Boolean);
+                    const names=owners.map(x=>
+                        cleanUser(x?.username||'').toLowerCase()).filter(Boolean);
+                    const reelId=hiId(reel?.id);
+                    if (!ids.length || !names.length ||
+                        ids.some(id=>id!==reelId) ||
+                        names.some(name=>name!==user) ||
+                        !/^\d+$/.test(reelId) ||
+                        (cleanUser(state.username).toLowerCase()===user &&
+                            /^\d+$/.test(String(state.userId||'')) &&
+                            String(state.userId)!==reelId) ||
+                        !Array.isArray(reel.items) || reel.items.length>200)
+                        continue;
+                    if (diagnostic) diagnostic.ownerMatches++;
+                    const used=new Set();
+                    for (const item of reel.items) {
+                        const id=normalizePk(item);
+                        if (!/^\d+$/.test(id) || used.has(id)) continue;
+                        used.add(id);
+                        if (expectedId && id!==String(expectedId)) continue;
+                        if ([item?.user,item?.owner].filter(Boolean).some(x=>{
+                            const pk=String(x?.pk||x?.id||'').split('_')[0];
+                            const name=cleanUser(x?.username||'').toLowerCase();
+                            return (pk && pk!==reelId) || (name && name!==user);
+                        })) continue;
+                        const mediaUrl=isVideo(item)
+                            ? bestVideo(item) : bestImage(item,false);
+                        if (!storyAssetKey(mediaUrl) ||
+                            !storyItemAssetKeys(item).has(visibleKey))
+                            continue;
+                        const key=id+':'+storyAssetKey(mediaUrl);
+                        if (diagnostic) diagnostic.visibleMatches++;
+                        found.set(key,{
+                            userId:reelId,username:user,
+                            reels:[{...reel,items:[item]}],
+                            capturedAt:Date.now(),source:'HTML_BOOTSTRAP_VISIBLE_ONLY',
+                        });
+                    }
+                }
+            }
+        }
+        // Identical inline copies are deduplicated. Different matches,
+        // owners or target URLs remain ambiguous and cannot download.
+        if (diagnostic) diagnostic.distinctMatches=found.size;
+        return found.size===1 ? found.values().next().value : null;
+    }
+
     async function resolveStoryViewerItem(target) {
         const before=storyActiveRouteInfo(location.href);
         const direct=target?.kind==='story';
@@ -17597,18 +17805,34 @@
 
         const visibleBefore=storyVisibleAssetKey();
         const username=before.username;
-        const native=verifiedNativeStoryForViewer(username);
-        if(!native)
+        const captured=verifiedNativeStoryForViewer(username);
+        const diagnostic={};
+        const native=captured ||
+            verifiedBootstrapStoryForViewer(
+                username,expectedId,visibleBefore,diagnostic);
+        if(!native) {
+            // Generated locally on an existing click, with zero new
+            // Instagram traffic and no private identifiers in the log.
+            log('SINGLE STORY local proof absent: native=0, visible='+
+                Number(Boolean(visibleBefore))+', html_scripts='+
+                (diagnostic.scripts||0)+', html_markers='+
+                (diagnostic.markers||0)+', html_reels='+
+                (diagnostic.structuredReels||0)+', owner_matches='+
+                (diagnostic.ownerMatches||0)+', asset_matches='+
+                (diagnostic.visibleMatches||0)+', distinct_matches='+
+                (diagnostic.distinctMatches||0)+'.', 'warn');
             throw new Error(
                 'SINGLE STORY: aucune Story native vérifiée pour le lecteur ; ' +
                 'aucune requête Instagram supplémentaire effectuée.');
+        }
         const userId=native.userId;
         if(!/^\d+$/.test(userId) ||
             (state.username.toLowerCase()===username.toLowerCase() &&
                 /^\d+$/.test(String(state.userId||'')) &&
                 String(state.userId)!==userId))
             throw new Error('SINGLE STORY: identité du compte contradictoire.');
-        const reels=await fetchWebStoryReel(userId,false,'SINGLE STORY viewer');
+        const reels=native.source==='HTML_BOOTSTRAP_VISIBLE_ONLY'
+            ? native.reels : await fetchWebStoryReel(userId,false,'SINGLE STORY viewer');
         const reel=reels.find(x=>hiId(x?.id)===userId);
         if(!reel || !Array.isArray(reel.items) || reel.items.length===0)
             throw new Error('SINGLE STORY: aucune Story authentifiée pour ce compte.');
@@ -17637,7 +17861,8 @@
             throw new Error('SINGLE STORY: le lecteur a changé pendant la vérification.');
 
         const id=normalizePk(selected);
-        log('SINGLE STORY viewer verified: account='+username+
+        log('SINGLE STORY viewer verified ('+
+            (native.source||'BROWSER_NATIVE')+'): account='+username+
             ', items='+items.length+', id='+id+'.');
         // Native authenticated item already contains the exact URL.
         // No synthetic Relay and no extra media-info request is needed.
@@ -17774,30 +17999,45 @@
                 `Téléchargement de ${label}…`
             );
     
-            const item =
+            let item;
+            if (resolved.kind==='story-viewer' || resolved.kind==='story') {
+                try {
+                    item=await resolveStoryViewerItem(resolved);
+                } catch(e) {
+                    // Fallback ONLY when the browser supplied no verified
+                    // native Story. Identity contradictions are fatal.
+                    if (!String(e?.message||'').startsWith(
+                        'SINGLE STORY: aucune Story native vérifiée'))
+                        throw e;
+                    const visible=visibleStoryDomUnit(resolved);
+                    if (!visible)
+                        throw new Error(
+                            'SINGLE STORY: réponse native absente et média visible '+
+                            'non vérifiable en fichier CDN direct. Aucun téléchargement.');
+                    item={__jklVisibleStoryUnit:visible};
+                    log('SINGLE STORY: téléchargement du média affiché '+
+                        'en mode VISIBLE NON INDEXÉ (sans ID/date Instagram), '+
+                        'sans requête GraphQL.');
+                }
+            } else {
+                item=await fetchStandaloneMediaInfo(
+                    id,
+                    'SINGLE '+String(resolved.kind||'media').toUpperCase()+' '+label
+                );
+            }
+            const visibleFile=item?.__jklVisibleStoryUnit || null;
+            const actualId=visibleFile ? '' :
                 (resolved.kind==='story-viewer' || resolved.kind==='story')
-                    ? await resolveStoryViewerItem(resolved)
-                    : await fetchStandaloneMediaInfo(
-                        id,
-                        `SINGLE ${String(resolved.kind || 'media').toUpperCase()} ${label}`
-                    );
-            const actualId=(resolved.kind==='story-viewer' || resolved.kind==='story')
-                ? normalizePk(item) : id;
-
+                    ? normalizePk(item) : id;
             const forcedType =
                 (resolved.kind === 'story' || resolved.kind === 'story-viewer')
                     ? 'STORY'
                     : resolved.route === 'reel'
                         ? 'REEL'
                         : '';
-    
-            const files =
-                standaloneUnits(
-                    item,
-                    forcedType,
-                    actualId
-                );
-    
+            const files = visibleFile ? [visibleFile] :
+                standaloneUnits(item,forcedType,actualId);
+
             if (!files.length) {
                 throw new Error(
                     'aucun fichier téléchargeable'
@@ -17809,9 +18049,10 @@
                 i < files.length;
                 i++
             ) {
-                await downloadStandaloneFile(
-                    files[i]
-                );
+                if (files[i].visibleOnly)
+                    await downloadStandaloneAttempt(files[i]);
+                else
+                    await downloadStandaloneFile(files[i]);
     
                 if (
                     i + 1 <

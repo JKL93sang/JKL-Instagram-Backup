@@ -123,5 +123,5 @@ const scan=src.slice(src.indexOf('    async function scanAll('),
     src.indexOf('    function unverifiedArchiveHistory('));
 assert.ok(scan.indexOf('reconcileNativeHydratedCarouselChildren();')>
     scan.indexOf('reconcilePassiveProfilePostRoots();'));
-assert.equal(src.match(/\/\/ @version\s+([0-9.]+)/)?.[1],'1.5.119');
+assert.equal(src.match(/\/\/ @version\s+([0-9.]+)/)?.[1],'1.5.120');
 console.log('Two independent native/deep sources grant 5 existing children only; 18 negative guards and zero false completeness: PASS');

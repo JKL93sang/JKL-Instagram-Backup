@@ -60,11 +60,11 @@ assert.deepEqual((await fetchWebStoryReel(ownerId,false,'SINGLE STORY viewer'))?
 assert.equal(outgoing,0,'SOLO must never replay guessed GraphQL request');
 
 const resolver=new Function('storyActiveRouteInfo','location','storyVisibleAssetKey',
-  'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
+  'verifiedNativeStoryForViewer','verifiedBootstrapStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log',
   'isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
   extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
-)(route,location,()=>'/media/item-one.jpg',verify,state,
+)(route,location,()=>'/media/item-one.jpg',verify,()=>null,state,
   fetchWebStoryReel,x=>String(x),pk,x=>new Set(['/media/item-one.jpg']
     .filter(()=>Boolean(x?.display_url))),()=>{},
   x=>Boolean(x?.video_url),x=>x?.video_url||'',x=>x?.display_url||'',
@@ -161,5 +161,5 @@ assert.match(src, /STORY_REEL_NAMES\.has\(meta\.friendly\)[\s\S]*captureNativeSt
   'native XHR path must capture Story response');
 assert.match(src, /label === 'SINGLE STORY viewer'/,
   'only SOLO path must use native cache; do not silently alter main scan/Highlights');
-assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.119');
+assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.120');
 console.log('PASS: passive Story SOLO with 0 GraphQL replay; 17 mismatches + owner-only native proof + stale/route/challenge fail closed');

@@ -90,10 +90,10 @@ const fetchWebStoryReel=prod('fetchWebStoryReel',[
 let visible=storyAssetKey(photoUrl),logged=[];
 const resolver=prod('resolveStoryViewerItem',[
   'storyActiveRouteInfo','location','storyVisibleAssetKey',
-  'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
+  'verifiedNativeStoryForViewer','verifiedBootstrapStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage',
   'storyAssetKey','cleanUser'
-])(active,location,()=>visible,verify,state,fetchWebStoryReel,x=>String(x),
+ ])(active,location,()=>visible,verify,()=>null,state,fetchWebStoryReel,x=>String(x),
   normalizePk,storyItemAssetKeys,(...x)=>logged.push(x),
   isVideo,bestVideo,bestImage,storyAssetKey,cleanUser);
 const target={kind:'story',username,route:'story',mediaId:photoId,key:'story:'+photoId};
@@ -149,5 +149,5 @@ await download(videoTarget);
 assert.deepEqual(downloaded,[photoId,videoId]);
 assert.equal(unwantedMediaInfo,0);
 
-assert.match(src,/\(resolved\.kind==='story-viewer' \|\| resolved\.kind==='story'\)\s*\?\s*await resolveStoryViewerItem/);
+assert.match(src,/if \(resolved\.kind==='story-viewer' \|\| resolved\.kind==='story'\) \{\s*try \{\s*item=await resolveStoryViewerItem\(resolved\)/, 'both Story routes must still consult the strict native resolver first');
 console.log('PASS direct numeric Story URL + username viewer unified; PHOTO/VIDEO exact ID & displayed asset, zero media-info/Relay, stale and mismatch fail closed');

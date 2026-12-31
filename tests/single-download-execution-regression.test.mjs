@@ -107,19 +107,23 @@ const helper=new Function(
 const actualDownload=extract('downloadSingleTarget');
 const actualClick=extract('handleSingleDownloadClick');
 const actualFindButton=extract('singleDownloadButtonFromEvent');
-assert.match(actualDownload,/standaloneUnits\(\s*item,\s*forcedType,\s*actualId\s*\)/,
+assert.match(actualDownload,/standaloneUnits\(item,forcedType,actualId\)/,
     'Single pipeline MUST pass the verified resolved root identity into all-or-nothing unit planner');
-assert.match(actualDownload,/const actualId\s*=\s*\(resolved.kind\s*===\s*'story-viewer'\s*\|\|\s*resolved.kind\s*===\s*'story'\)/,
+assert.match(actualDownload,/const actualId=visibleFile \? '' :\s*\(resolved.kind==='story-viewer' \|\| resolved.kind==='story'\)/,
     'The username-only Story viewer must use authenticated item identity, not a guessed root ID');
 const executer=new Function(
     'state','singleDownloadState','status','log','fetchStandaloneMediaInfo',
-    'standaloneUnits','downloadStandaloneFile','sleep','APP','setTimeout',
+    'resolveStoryViewerItem','visibleStoryDomUnit','normalizePk',
+    'standaloneUnits','downloadStandaloneAttempt','downloadStandaloneFile',
+    'sleep','APP','setTimeout',
     actualDownload+'\nreturn downloadSingleTarget;'
 )(
     state,singleDownloadState,(msg,level)=>statuses.push([msg,level]),
     (msg,level)=>logs.push([msg,level]),
     async id=>{assert.equal(id,rootId);return createCarousel();},
-    helper,
+    async()=>{throw Error('NO story resolver for POST');},
+    ()=>null,x=>String(x?.pk||x?.id||''),
+    helper,async()=>{throw Error('NO visible Story fallback for POST');},
     async file=>{
         assert.equal(state.downloading,true,
             'single transfer must hold global operation mutex');
@@ -139,13 +143,18 @@ assert.equal(state.downloading,false,
 requested.length=0;
 const broken=new Function(
     'state','singleDownloadState','status','log','fetchStandaloneMediaInfo',
-    'standaloneUnits','downloadStandaloneFile','sleep','APP','setTimeout',
+    'resolveStoryViewerItem','visibleStoryDomUnit','normalizePk',
+    'standaloneUnits','downloadStandaloneAttempt','downloadStandaloneFile',
+    'sleep','APP','setTimeout',
     actualDownload+'\nreturn downloadSingleTarget;'
 )(
     state,singleDownloadState,(msg,level)=>statuses.push([msg,level]),
     (msg,level)=>logs.push([msg,level]),
     async()=>{const r=createCarousel();r.carousel_media[2].url='';return r;},
-    helper,async file=>{requested.push(file.id);},async()=>{},APP,()=>{},
+    async()=>{throw Error('NO story resolver for POST');},
+    ()=>null,x=>String(x?.pk||x?.id||''),
+    helper,async()=>{throw Error('NO visible Story fallback for POST');},
+    async file=>{requested.push(file.id);},async()=>{},APP,()=>{},
 );
 await broken(target);
 assert.equal(requested.length,0,'no partial writes on incomplete carousel');

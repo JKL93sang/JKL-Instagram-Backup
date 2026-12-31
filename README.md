@@ -1,8 +1,24 @@
 # JKL Instagram Backup
 
-## Official release v1.5.119 — offline-qualified, real Instagram compatibility UNVERIFIED
+## Official release v1.5.120 — HTML-first Story SOLO, real Instagram compatibility UNVERIFIED
 
-**One official installation / automatic Tampermonkey updates:** [Install or update JKL Instagram Backup v1.5.119](https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/main/JKL_Instagram_Backup.user.js). Both `@updateURL` and `@downloadURL` point to the same `main` source. **Never install a DRAFT/test branch as a second script.** If the user removed both earlier copies, this is a fresh single installation, not an update to a nonexistent script.
+**Official Tampermonkey installer / automatic updates:** [JKL Instagram Backup v1.5.120](https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/main/JKL_Instagram_Backup.user.js). `@updateURL` and `@downloadURL` both use GitHub `main`; maintain **one enabled installation** with unchanged `@name` and `@namespace`. If no JKL userscript is installed, this is a one-time installation, not an update to a deleted copy.
+
+**v1.5.120 user-approved release:**
+- A user-clicked Story SOLO attempts **already-observed first-party Story response**, then **reels_media metadata preloaded in the page's inline HTML**, then — if absent and unambiguous — one visible HTTPS CDN media file. It does **not** make a new Story GraphQL/media-info request. Native/HTML owner identity and displayed media must match, including for a blob-backed video when its authentic native poster and MP4 URL are present in preloaded metadata.
+- If only a visible CDN URL is known, the filename explicitly says `STORY VISIBLE NON INDEXEE`: this does **not** prove the original Instagram media ID/date or complete a Story archive. Ambiguous assets, unknown/foreign owners, nonrecoverable blob videos and challenges fail closed.
+- The script includes **local numeric-only diagnostic counts on a SOLO failure**, without logging raw Story JSON, cookies, account identifiers, CDN URLs or private media paths. No extra network requests are created by this diagnostic.
+- **Evidence boundary:** latest [GitHub CI #52985538936](https://github.com/JKL93sang/JKL-Instagram-Backup/actions/runs/52985538936) passed **64/64 offline checks** on the experimental source. The release PR and post-merge CI must also pass. **Actual current Instagram/Firefox functionality has NOT been verified** by these checks. This release was expressly authorized for a narrowly limited real user test, after the v1.5.119 SOLO attempt failed.
+- **Account protection:** two suspensions have occurred. Avoid full SCAN, repeated SOLO attempts, API/HAR experiments or bypassing challenges. Stop immediately at any CAPTCHA/feedback_required/429/restriction. An account recovery does not guarantee Instagram will accept another test. Never confuse a successful browser download callback with a verified complete archive.
+- PROFILE discrepancy (122 expected vs 121 proved) and missing sixth carousel child are separate, still `INCOMPLETE`; 170 eligible PARTIAL media do not prove their existence on disk. No RESET or migration is performed by upgrading.
+
+[Story issue #34](https://github.com/JKL93sang/JKL-Instagram-Backup/issues/34) · [Experimental development PR #37](https://github.com/JKL93sang/JKL-Instagram-Backup/pull/37) · [canonical Notion MASTER](https://www.notion.so/3da2dbf192c581adb562fc7396e748f7)
+
+---
+
+## Previous release v1.5.119 — offline-qualified, real Instagram compatibility UNVERIFIED
+
+**Historical v1.5.119 documentation (do not reinstall an older release):** [Use the current GitHub main userscript](https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/main/JKL_Instagram_Backup.user.js). Both `@updateURL` and `@downloadURL` point to the same `main` source. **Never install a DRAFT/test branch as a second script.** If the user removed both earlier copies, this is a fresh single installation, not an update to a nonexistent script.
 
 **Release scope and known limitations:**
 - The native Story viewer routes `/stories/<username>/` and `/stories/<username>/<mediaId>/`, Story scans and Highlights now use only exact, recent, identity-verified responses that Instagram itself loaded in the browser. The script no longer issues the previously failing synthetic standalone Story/Highlight GraphQL request. If no verified native data is present, the function **fails closed with `INCOMPLETE`** rather than guessing or silently declaring completion.

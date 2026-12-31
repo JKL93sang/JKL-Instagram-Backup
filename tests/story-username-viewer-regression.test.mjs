@@ -131,12 +131,12 @@ const fetchStandaloneMediaInfo=async id=>{
 };
 const resolveStoryViewerItem=new Function(
     'storyActiveRouteInfo','location','storyVisibleAssetKey',
-    'state','verifiedNativeStoryForViewer','fetchWebStoryReel','hiId',
+    'state','verifiedNativeStoryForViewer','verifiedBootstrapStoryForViewer','fetchWebStoryReel','hiId',
     'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
     extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
 )(storyViewerRouteInfo,location,()=>currentlyVisible,
     {username:'fixture_story_owner',userId:'100000000000000001'},
-    ()=>({userId:'100000000000000001'}),
+    ()=>({userId:'100000000000000001'}),()=>null,
     fetchWebStoryReel,x=>x,x=>String(x?.pk||''),
     storyItemAssetKeys,()=>{},x=>Boolean(x?.video_url),x=>x?.video_url||'',
     x=>x?.display_url||'',storyAssetKey,cleanUser);
@@ -203,5 +203,5 @@ assert.equal(finalStatuses.at(-1)?.[1],'ok');
 
 assert.match(src,/resolveStoryViewerItem\(resolved\)/,
     'button click must resolve the viewer before invoking normal media-info downloader');
-assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.119');
-console.log('v1.5.119: actual username-only Firefox URL, overlay, single/multiple Story click-time verification and safe refusal — PASS');
+assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.120');
+console.log('v1.5.120: actual username-only Firefox URL, overlay, single/multiple Story click-time verification and safe refusal — PASS');
