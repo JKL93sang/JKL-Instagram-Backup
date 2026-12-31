@@ -81,6 +81,9 @@ jobs:
       - name: Story direct-permalink SOLO viewport and private-account safety regression
         run: node tests/story-floating-private-scan-regression.test.mjs
 
+      - name: First-party Story HTML bootstrap, exact-photo and blob-video MP4 selection, offline
+        run: node tests/story-html-bootstrap-v1-5-120.test.mjs
+
       - name: Story SOLO safe DOM-visible CDN fallback without native API or invented media IDs
         run: node tests/story-visible-dom-solo-v1-5-120.test.mjs
 
