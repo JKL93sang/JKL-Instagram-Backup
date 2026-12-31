@@ -161,5 +161,5 @@ assert.match(src, /STORY_REEL_NAMES\.has\(meta\.friendly\)[\s\S]*captureNativeSt
   'native XHR path must capture Story response');
 assert.match(src, /label === 'SINGLE STORY viewer'/,
   'only SOLO path must use native cache; do not silently alter main scan/Highlights');
-assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.120');
+assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.121');
 console.log('PASS: passive Story SOLO with 0 GraphQL replay; 17 mismatches + owner-only native proof + stale/route/challenge fail closed');
