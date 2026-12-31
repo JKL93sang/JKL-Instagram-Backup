@@ -9,8 +9,8 @@ function extract(name){
     assert.ok(end>i,'unterminated production function '+name);
     return src.slice(i,end+7);
 }
-const storyId='4029055053167733140'; // actual logged Story identity; no media URL
-const username='b_kkaaa';
+const storyId='100000000000000002'; // actual logged Story identity; no media URL
+const username='fixture_story_owner';
 const location={
     origin:'https://www.instagram.com',
     href:'https://www.instagram.com/stories/'+username+'/'+storyId+'/',
@@ -54,7 +54,7 @@ const invalidHref=location.href;
 location.href='https://www.instagram.com/stories/highlights/17812345678/';
 assert.equal(anchor(story),null,
     'highlight reel without current story media ID must not guess an individual download');
-location.href='https://www.instagram.com/b_kkaaa/';
+location.href='https://www.instagram.com/fixture_story_owner/';
 assert.equal(anchor(story),null,'profile URL is not a single-Story media target');
 location.href=invalidHref;
 
