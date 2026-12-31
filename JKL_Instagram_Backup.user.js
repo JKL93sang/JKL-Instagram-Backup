@@ -17674,6 +17674,113 @@
         };
     }
 
+    // A public 2026 browser report independently demonstrated that
+    // Instagram's Story HTML can preload reels_media JSON even when its
+    // standalone API returns HTTP 500. Read ONLY the already-present,
+    // same-document inline scripts on an explicit Story SOLO click.
+    // No fetch, API replay, eval, script execution or persisted payload.
+    function storyBootstrapObjectAfterKey(text,keyEnd) {
+        const colon=text.indexOf(':',keyEnd);
+        if (colon<0 || colon-keyEnd>32) return null;
+        let begin=colon+1;
+        while (begin<text.length && /\s/.test(text[begin])) begin++;
+        if (text[begin]!=='{') return null;
+        let depth=0,inString=false,escaped=false;
+        const maxEnd=Math.min(text.length,begin+1500000);
+        for (let i=begin;i<maxEnd;i++) {
+            const c=text[i];
+            if (inString) {
+                if (escaped) escaped=false;
+                else if (c==='\\') escaped=true;
+                else if (c==='"') inString=false;
+                continue;
+            }
+            if (c==='"') inString=true;
+            else if (c==='{') depth++;
+            else if (c==='}') {
+                depth--;
+                if (depth===0) {
+                    try {return JSON.parse(text.slice(begin,i+1));}
+                    catch {return null;}
+                }
+            }
+        }
+        return null;
+    }
+
+    function verifiedBootstrapStoryForViewer(username, expectedId, visibleKey) {
+        const route=storyActiveRouteInfo(location.href);
+        const user=cleanUser(username).toLowerCase();
+        if (!route || route.username.toLowerCase()!==user ||
+            !visibleKey ||
+            (route.kind==='story' &&
+                String(route.mediaId||'')!==String(expectedId||'')) ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired)
+            return null;
+        const scripts=document.querySelectorAll('script');
+        const marker='"xdt_api__v1__feed__reels_media"';
+        const found=new Map();
+        let scanned=0;
+        for (let n=0;n<Math.min(scripts.length,150);n++) {
+            const text=String(scripts[n]?.textContent||'');
+            // Cap both scanning work and individual JSON-object size.
+            if (!text || text.length>3500000) continue;
+            scanned+=text.length;
+            if (scanned>14000000) break;
+            let index=-1,count=0;
+            while (count++<12 && (index=text.indexOf(marker,index+1))>=0) {
+                const root=storyBootstrapObjectAfterKey(text,index+marker.length);
+                if (!Array.isArray(root?.reels_media) ||
+                    root.reels_media.length<1 ||
+                    root.reels_media.length>20) continue;
+                for (const reel of root.reels_media) {
+                    const owners=[reel?.user,reel?.owner]
+                        .filter(x=>x && typeof x==='object');
+                    const ids=owners.map(x=>
+                        String(x?.pk||x?.id||'').split('_')[0]).filter(Boolean);
+                    const names=owners.map(x=>
+                        cleanUser(x?.username||'').toLowerCase()).filter(Boolean);
+                    const reelId=hiId(reel?.id);
+                    if (!ids.length || !names.length ||
+                        ids.some(id=>id!==reelId) ||
+                        names.some(name=>name!==user) ||
+                        !/^\d+$/.test(reelId) ||
+                        (cleanUser(state.username).toLowerCase()===user &&
+                            /^\d+$/.test(String(state.userId||'')) &&
+                            String(state.userId)!==reelId) ||
+                        !Array.isArray(reel.items) || reel.items.length>200)
+                        continue;
+                    const used=new Set();
+                    for (const item of reel.items) {
+                        const id=normalizePk(item);
+                        if (!/^\d+$/.test(id) || used.has(id)) continue;
+                        used.add(id);
+                        if (expectedId && id!==String(expectedId)) continue;
+                        if ([item?.user,item?.owner].filter(Boolean).some(x=>{
+                            const pk=String(x?.pk||x?.id||'').split('_')[0];
+                            const name=cleanUser(x?.username||'').toLowerCase();
+                            return (pk && pk!==reelId) || (name && name!==user);
+                        })) continue;
+                        const mediaUrl=isVideo(item)
+                            ? bestVideo(item) : bestImage(item,false);
+                        if (!storyAssetKey(mediaUrl) ||
+                            !storyItemAssetKeys(item).has(visibleKey))
+                            continue;
+                        const key=id+':'+storyAssetKey(mediaUrl);
+                        found.set(key,{
+                            userId:reelId,username:user,
+                            reels:[{...reel,items:[item]}],
+                            capturedAt:Date.now(),source:'HTML_BOOTSTRAP_VISIBLE_ONLY',
+                        });
+                    }
+                }
+            }
+        }
+        // Identical inline copies are deduplicated. Different matches,
+        // owners or target URLs remain ambiguous and cannot download.
+        return found.size===1 ? found.values().next().value : null;
+    }
+
     async function resolveStoryViewerItem(target) {
         const before=storyActiveRouteInfo(location.href);
         const direct=target?.kind==='story';
@@ -17686,7 +17793,8 @@
 
         const visibleBefore=storyVisibleAssetKey();
         const username=before.username;
-        const native=verifiedNativeStoryForViewer(username);
+        const native=verifiedNativeStoryForViewer(username) ||
+            verifiedBootstrapStoryForViewer(username,expectedId,visibleBefore);
         if(!native)
             throw new Error(
                 'SINGLE STORY: aucune Story native vérifiée pour le lecteur ; ' +
@@ -17697,7 +17805,8 @@
                 /^\d+$/.test(String(state.userId||'')) &&
                 String(state.userId)!==userId))
             throw new Error('SINGLE STORY: identité du compte contradictoire.');
-        const reels=await fetchWebStoryReel(userId,false,'SINGLE STORY viewer');
+        const reels=native.source==='HTML_BOOTSTRAP_VISIBLE_ONLY'
+            ? native.reels : await fetchWebStoryReel(userId,false,'SINGLE STORY viewer');
         const reel=reels.find(x=>hiId(x?.id)===userId);
         if(!reel || !Array.isArray(reel.items) || reel.items.length===0)
             throw new Error('SINGLE STORY: aucune Story authentifiée pour ce compte.');
@@ -17726,7 +17835,8 @@
             throw new Error('SINGLE STORY: le lecteur a changé pendant la vérification.');
 
         const id=normalizePk(selected);
-        log('SINGLE STORY viewer verified: account='+username+
+        log('SINGLE STORY viewer verified ('+
+            (native.source||'BROWSER_NATIVE')+'): account='+username+
             ', items='+items.length+', id='+id+'.');
         // Native authenticated item already contains the exact URL.
         // No synthetic Relay and no extra media-info request is needed.
