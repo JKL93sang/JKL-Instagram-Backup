@@ -102,6 +102,18 @@ assert.equal(normalizePk(photo),photoId);
 assert.equal(photo.user.username,username,'verified parent owner supplies missing child username');
 assert.equal(calls,0,'no GraphQL/media-info replay on direct permalink');
 
+// Regression from a real v1.5.120 failure: when Firefox exposes no DOM
+// CDN URL but the EXACT numeric Story ID is present, authenticated native
+// response + matching owner/item still identify the requested media.
+visible='';
+assert.equal(normalizePk(await resolver(target)),photoId,
+  'numeric permalink + exact native owner+PK works without a DOM CDN asset');
+assert.equal(calls,0);
+location.href='https://www.instagram.com/stories/'+username+'/';
+await assert.rejects(resolver({kind:'story-viewer',username}),/non prouvée/,
+  'username-only viewer still requires a visible CDN asset');
+location.href='https://www.instagram.com/stories/'+username+'/'+photoId+'/';
+
 visible=storyAssetKey(videoUrl);
 await assert.rejects(resolver(target),/non prouvée/,'URL Story ID conflicts with displayed video');
 assert.equal(calls,0);
