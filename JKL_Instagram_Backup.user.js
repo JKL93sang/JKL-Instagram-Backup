@@ -17713,14 +17713,21 @@
         // usernames, cookies or source fragments.
         if (diagnostic) Object.assign(diagnostic,{
             scripts:0, markers:0, structuredReels:0,
-            ownerMatches:0, visibleMatches:0, distinctMatches:0,
+            ownerMatches:0, visibleMatches:0, permalinkMatches:0,
+            distinctMatches:0,
         });
         const route=storyActiveRouteInfo(location.href);
         const user=cleanUser(username).toLowerCase();
+        // Direct numeric Story URLs already provide the exact media ID.
+        // Requiring a DOM CDN URL BEFORE inspecting existing HTML disabled
+        // the entire bootstrap route for the observed 1.5.120 failure.
+        // Username-only viewers still MUST supply a visible CDN asset.
+        const permalinkProven=route?.kind==='story' &&
+            /^\d+$/.test(String(expectedId||'')) &&
+            String(route.mediaId)===String(expectedId);
         if (!route || route.username.toLowerCase()!==user ||
-            !visibleKey ||
-            (route.kind==='story' &&
-                String(route.mediaId||'')!==String(expectedId||'')) ||
+            (!visibleKey && !permalinkProven) ||
+            (route.kind==='story' && !permalinkProven) ||
             state.apiUnhealthy || state.rateLimited || state.feedbackRequired)
             return null;
         const scripts=document.querySelectorAll('script');
@@ -17773,11 +17780,18 @@
                         })) continue;
                         const mediaUrl=isVideo(item)
                             ? bestVideo(item) : bestImage(item,false);
+                        // A visible CDN URL, when available, must match.
+                        // If Firefox exposes no visible CDN, require instead
+                        // the numeric permalink plus this EXACT media PK,
+                        // verified owner and a native HTTPS CDN asset.
                         if (!storyAssetKey(mediaUrl) ||
-                            !storyItemAssetKeys(item).has(visibleKey))
+                            (visibleKey && !storyItemAssetKeys(item).has(visibleKey)))
                             continue;
                         const key=id+':'+storyAssetKey(mediaUrl);
-                        if (diagnostic) diagnostic.visibleMatches++;
+                        if (diagnostic) {
+                            if (visibleKey) diagnostic.visibleMatches++;
+                            else diagnostic.permalinkMatches++;
+                        }
                         found.set(key,{
                             userId:reelId,username:user,
                             reels:[{...reel,items:[item]}],
@@ -17819,7 +17833,8 @@
                 (diagnostic.markers||0)+', html_reels='+
                 (diagnostic.structuredReels||0)+', owner_matches='+
                 (diagnostic.ownerMatches||0)+', asset_matches='+
-                (diagnostic.visibleMatches||0)+', distinct_matches='+
+                (diagnostic.visibleMatches||0)+', permalink_matches='+
+                (diagnostic.permalinkMatches||0)+', distinct_matches='+
                 (diagnostic.distinctMatches||0)+'.', 'warn');
             throw new Error(
                 'SINGLE STORY: aucune Story native vérifiée pour le lecteur ; ' +
@@ -17840,13 +17855,18 @@
         const items=reel.items.filter(x=>/^\d+$/.test(normalizePk(x)));
         if(items.length!==reel.items.length)
             throw new Error('SINGLE STORY: identité média absente dans la réponse.');
-        // Even a single native item must be the one currently visible.
-        // A once-valid cached Story cannot authorize a different slide.
-        const matches=visibleBefore
-            ? items.filter(x =>
-                (!expectedId || normalizePk(x)===expectedId) &&
-                storyItemAssetKeys(x).has(visibleBefore))
-            : [];
+        // Username-only viewers require an exact displayed CDN asset.
+        // For /stories/user/<numeric-id>/ with no CDN DOM proof (the real
+        // observed failure), allow ONLY the exact permalink media PK
+        // returned by an already-verified owner/reel and HTTPS asset.
+        // Never allow ID-only fallback when a visible CDN asset EXISTS
+        // but contradicts the selected Story.
+        const matches=items.filter(x=>
+            (!expectedId || normalizePk(x)===expectedId) &&
+            (visibleBefore
+                ? storyItemAssetKeys(x).has(visibleBefore)
+                : direct && /^\d+$/.test(expectedId) &&
+                    normalizePk(x)===expectedId));
         if(matches.length!==1)
             throw new Error(
                 'SINGLE STORY: Story affichée non prouvée par la réponse native ; '+
