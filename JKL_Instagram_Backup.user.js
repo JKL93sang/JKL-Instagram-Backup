@@ -4383,6 +4383,23 @@
         return rec.reels;
     }
 
+    // A newer browser-native response supersedes old evidence for exactly
+    // the same requested reel. Its failure must not leave the old cached
+    // media eligible for a later click or bulk scan.
+    function invalidateNativeStoryRequestedReel(meta) {
+        if (!STORY_REEL_NAMES.has(String(meta?.friendly || ''))) return;
+        const ids=meta?.variables?.reel_ids_arr;
+        if (!Array.isArray(ids) || ids.length!==1) return;
+        const id=String(ids[0]||'');
+        if (/^highlight:\d+$/.test(id)) {
+            net.storyNativeHighlightById.delete(hiId(id));
+        } else if (/^\d+$/.test(id)) {
+            for (const [user,record] of net.storyNativeByUsername) {
+                if (record?.userId===id) net.storyNativeByUsername.delete(user);
+            }
+        }
+    }
+
     function parseReq(
         url,
         method,
@@ -5103,6 +5120,8 @@
                                     }
 
                                     const payloads = nativeGraphQLResponsePayloads(text);
+                                    if (STORY_REEL_NAMES.has(m.friendly))
+                                        invalidateNativeStoryRequestedReel(m);
                                     // Reject the whole native Story response if any
                                     // Relay JSON-lines fragment reports errors.
                                     const storyResponseClean = payloads.length > 0 &&
@@ -5346,6 +5365,8 @@
 
                                     const payloads = typeof raw === 'string'
                                         ? nativeGraphQLResponsePayloads(raw) : [raw];
+                                    if (STORY_REEL_NAMES.has(meta.friendly))
+                                        invalidateNativeStoryRequestedReel(meta);
                                     if (!payloads.length) {
                                         const knownProfileQuery =
                                             GRID_NAMES.has(meta.friendly) ||
