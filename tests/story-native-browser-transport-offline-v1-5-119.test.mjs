@@ -31,15 +31,16 @@ const storyReelRoot=prod('storyReelRoot',['STORY_REEL_ROOT_KEY'])(
   'xdt_api__v1__feed__reels_media');
 const net={storyNativeByUsername:new Map()};
 const names=new Set(['PolarisStoriesV3ReelPageStandaloneQuery']);
+const candidate=prod('nativeStoryRequestCandidate')();
 const invalidate=prod('invalidateNativeStoryRequestedReel',[
-  'STORY_REEL_NAMES','net','hiId'
-])(names,net,x=>String(x||'').replace(/^highlight:/,''));
+  'nativeStoryRequestCandidate','net','hiId'
+])(candidate,net,x=>String(x||'').replace(/^highlight:/,''));
 const capture=prod('captureNativeStoryReel',[
-  'STORY_REEL_NAMES','storyActiveRouteInfo','storyReelRoot','state',
+  'nativeStoryRequestCandidate','storyActiveRouteInfo','storyReelRoot','state',
   'location','hiId','cleanUser','normalizePk','storyItemAssetKeys','net',
-  'isVideo','bestVideo','bestImage','storyAssetKey'
-])(names,route,storyReelRoot,state,location,x=>String(x),cleanUser,
-  normalizePk,storyItemAssetKeys,net,isVideo,bestVideo,bestImage,storyAssetKey);
+  'isVideo','bestVideo','bestImage','storyAssetKey','currentProfile'
+])(candidate,route,storyReelRoot,state,location,x=>String(x),cleanUser,
+  normalizePk,storyItemAssetKeys,net,isVideo,bestVideo,bestImage,storyAssetKey,()=>'' );
 const valid={data:{xdt_api__v1__feed__reels_media:{reels_media:[{
   id:ownerId,user:{id:ownerId,username},items:[{
     pk:'10001',id:'10001_'+ownerId,media_type:1,
@@ -75,7 +76,7 @@ const context={
   window,XMLHttpRequest:FakeXHR,net,APP:{NAME:'Offline JKL test'},
   Headers,Request,URLSearchParams,console,
   parseReq,captureRelayContract:()=>{},HIGHLIGHT_TRAY_NAMES:empty,
-  STORY_REEL_NAMES:names,GRID_NAMES:empty,REEL_NAMES:empty,
+  STORY_REEL_NAMES:names,nativeStoryRequestCandidate:candidate,GRID_NAMES:empty,REEL_NAMES:empty,
   currentProfile:()=>'',nativeGraphQLResponsePayloads:payloads,
   feedbackRequiredIn:()=>false,instagramAuthChallengeIn:()=>false,
   rateLimitCircuitBreak:()=>{limits.rate++},
@@ -92,6 +93,7 @@ const context={
 const inject=Object.keys(context);
 prod('installHooks',inject)(...inject.map(key=>context[key]))();
 const endpoint='https://www.instagram.com/api/graphql/';
+const renamedBody=new URLSearchParams({fb_api_req_friendly_name:'RenamedNativeStoryQuery',doc_id:'55555',variables:JSON.stringify({reel_ids_arr:[ownerId]})}).toString();
 const tick=async()=>await new Promise(resolve=>setImmediate(resolve));
 
 await window.fetch(endpoint,{method:'POST',body});
@@ -99,13 +101,18 @@ await tick();
 assert.equal(fetchCalls,1,'native fetch observer must NEVER replay request');
 assert.equal(net.storyNativeByUsername.get(username)?.userId,ownerId,
   'real FETCH response path captures Story on username-only route');
+net.storyNativeByUsername.clear();
+await window.fetch(endpoint,{method:'POST',body:renamedBody});
+await tick();
+assert.equal(net.storyNativeByUsername.get(username)?.userId,ownerId,
+ 'renamed first-party operation is accepted only with same numeric reel ID and exact Story JSON');
 
 // Browser frameworks may call fetch(new Request(...)) instead of a string.
 // The real hook must inspect the cloned request body without any replay.
 const browserRequest=new Request(endpoint,{method:'POST',body});
 await window.fetch(browserRequest);
 await tick();
-assert.equal(fetchCalls,2,'native Request-object observer adds no network call');
+assert.equal(fetchCalls,3,'native Request-object observer adds no network call');
 assert.equal(net.storyNativeByUsername.get(username)?.userId,ownerId,
   'actual fetch(Request) clone.text() path captures Story successfully');
 
@@ -115,7 +122,7 @@ await window.fetch(endpoint,{method:'POST',body});
 await tick();
 assert.equal(net.storyNativeByUsername.size,0,
   'error-bearing JSON-lines FETCH response must invalidate earlier valid cache');
-assert.equal(fetchCalls,3);
+assert.equal(fetchCalls,5);
 served=JSON.stringify(valid);
 const xhr=new FakeXHR();
 xhr.open('POST',endpoint);
@@ -143,13 +150,13 @@ assert.equal(net.storyNativeByUsername.size,0,
   'error-bearing JSON-lines XHR response must invalidate earlier valid cache');
 assert.deepEqual(limits,{rate:0,feedback:0,auth:0},
   'no fabricated challenge or rate limit');
-assert.equal(fetchCalls,3);
+assert.equal(fetchCalls,5);
 assert.equal(xhrCalls,3);
 
 // A non-GraphQL GET must not grant cached Story data.
 served=JSON.stringify(valid);
 await window.fetch(endpoint,{method:'GET'});
 await tick();
-assert.equal(fetchCalls,4);
+assert.equal(fetchCalls,5);
 assert.equal(net.storyNativeByUsername.size,0);
 console.log('PASS production fetch(string)+fetch(Request)+XHR(text)+XHR(json) native Story hooks, no replays; error-fragment bundles and non-GraphQL GET refused');
