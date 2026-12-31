@@ -16937,7 +16937,7 @@
     
             const m =
                 u.pathname.match(
-                    /^\/stories\/([A-Za-z0-9._]+)\/(\d+)\/?/
+                    /^\/stories\/([A-Za-z0-9._]{1,30})\/(\d+)\/?$/
                 );
     
             if (!m) {
