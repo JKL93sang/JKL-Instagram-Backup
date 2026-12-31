@@ -9,7 +9,7 @@ function extract(name){
     assert.ok(end>i,'unterminated production function '+name);
     return src.slice(i,end+7);
 }
-const storyId='100000000000000002'; // actual logged Story identity; no media URL
+const storyId='100000000000000002'; // synthetic Story identity; no user media URL
 const username='fixture_story_owner';
 const location={
     origin:'https://www.instagram.com',
