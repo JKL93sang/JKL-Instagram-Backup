@@ -4252,7 +4252,7 @@
             state.apiUnhealthy || state.rateLimited || state.feedbackRequired) {
             return false;
         }
-        const route = storyViewerRouteInfo(location.href);
+        const route = storyActiveRouteInfo(location.href);
         const reels = storyReelRoot(data)?.reels_media;
         if (!route || !Array.isArray(reels) || reels.length !== 1) return false;
         const reel = reels[0], userId = String(requested[0]);
@@ -4300,7 +4300,7 @@
 
     function verifiedNativeStoryForViewer(username) {
         const key = cleanUser(username).toLowerCase();
-        const route = storyViewerRouteInfo(location.href);
+        const route = storyActiveRouteInfo(location.href);
         const captured = net.storyNativeByUsername.get(key);
         if (!key || !route || route.username.toLowerCase() !== key ||
             !captured || captured.username !== key ||
@@ -11574,7 +11574,7 @@
     ) {
         // Story SOLO must never replay a guessed GraphQL contract.
         if (label === 'SINGLE STORY viewer') {
-            const route = storyViewerRouteInfo(location.href);
+            const route = storyActiveRouteInfo(location.href);
             const native = route
                 ? verifiedNativeStoryForViewer(route.username) : null;
             if (!native || native.userId !== String(reelId))
@@ -17004,6 +17004,13 @@
         } catch {return null;}
     }
 
+    // Both Instagram viewer URL forms refer to the current Story owner.
+    // A numeric permalink supplies an additional exact media identity;
+    // a username-only viewer never invents one.
+    function storyActiveRouteInfo(value) {
+        return storyPermalinkInfo(value) || storyViewerRouteInfo(value);
+    }
+
     function singleDownloadTargetFromUrl(value) {
         const media =
             mediaPermalinkInfo(
@@ -17553,10 +17560,14 @@
     }
 
     async function resolveStoryViewerItem(target) {
-        const before=storyViewerRouteInfo(location.href);
-        if(!before || target?.kind!=='story-viewer' ||
-            before.username.toLowerCase()!==String(target.username||'').toLowerCase())
-            throw new Error('SINGLE STORY: le lecteur ne correspond plus au compte demandé.');
+        const before=storyActiveRouteInfo(location.href);
+        const direct=target?.kind==='story';
+        const expectedId=direct ? String(target?.mediaId||'') : '';
+        if(!before || !['story-viewer','story'].includes(target?.kind) ||
+            before.kind!==target.kind ||
+            before.username.toLowerCase()!==String(target.username||'').toLowerCase() ||
+            (direct && (!/^\d+$/.test(expectedId) || before.mediaId!==expectedId)))
+            throw new Error('SINGLE STORY: le lecteur ne correspond plus au compte ou média demandé.');
 
         const visibleBefore=storyVisibleAssetKey();
         const username=before.username;
@@ -17582,7 +17593,9 @@
         // Even a single native item must be the one currently visible.
         // A once-valid cached Story cannot authorize a different slide.
         const matches=visibleBefore
-            ? items.filter(x=>storyItemAssetKeys(x).has(visibleBefore))
+            ? items.filter(x =>
+                (!expectedId || normalizePk(x)===expectedId) &&
+                storyItemAssetKeys(x).has(visibleBefore))
             : [];
         if(matches.length!==1)
             throw new Error(
@@ -17590,8 +17603,10 @@
                 'aucun téléchargement.');
         const selected=matches[0];
 
-        const after=storyViewerRouteInfo(location.href);
-        if(!after || after.username.toLowerCase()!==username.toLowerCase() ||
+        const after=storyActiveRouteInfo(location.href);
+        if(!after || after.kind!==before.kind ||
+            after.username.toLowerCase()!==username.toLowerCase() ||
+            (direct && after.mediaId!==expectedId) ||
             (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé pendant la vérification.');
 
@@ -17604,8 +17619,10 @@
             ? bestVideo(selected) : bestImage(selected,false);
         if(!exactUrl || !storyAssetKey(exactUrl))
             throw new Error('SINGLE STORY: média natif non téléchargeable, aucune requête supplémentaire.');
-        const finalRoute=storyViewerRouteInfo(location.href);
-        if(!finalRoute || finalRoute.username.toLowerCase()!==username.toLowerCase() ||
+        const finalRoute=storyActiveRouteInfo(location.href);
+        if(!finalRoute || finalRoute.kind!==before.kind ||
+            finalRoute.username.toLowerCase()!==username.toLowerCase() ||
+            (direct && finalRoute.mediaId!==expectedId) ||
             (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé avant le téléchargement.');
         // Web Story items may carry only user.pk, while the verified
@@ -17732,13 +17749,13 @@
             );
     
             const item =
-                resolved.kind==='story-viewer'
+                (resolved.kind==='story-viewer' || resolved.kind==='story')
                     ? await resolveStoryViewerItem(resolved)
                     : await fetchStandaloneMediaInfo(
                         id,
                         `SINGLE ${String(resolved.kind || 'media').toUpperCase()} ${label}`
                     );
-            const actualId=resolved.kind==='story-viewer'
+            const actualId=(resolved.kind==='story-viewer' || resolved.kind==='story')
                 ? normalizePk(item) : id;
 
             const forcedType =
