@@ -81,6 +81,9 @@ jobs:
       - name: Story direct-permalink SOLO viewport and private-account safety regression
         run: node tests/story-floating-private-scan-regression.test.mjs
 
+      - name: Independent public Web Story JSON shape, exact photo and video without network
+        run: node tests/story-real-web-schema-offline-v1-5-119.test.mjs
+
       - name: Passive first-party Story SOLO cache, zero synthetic GraphQL and fail-closed regression
         run: node tests/story-solo-passive-native-v1-5-119.test.mjs
 
