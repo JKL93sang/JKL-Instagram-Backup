@@ -131,12 +131,12 @@ const fetchStandaloneMediaInfo=async id=>{
 };
 const resolveStoryViewerItem=new Function(
     'storyActiveRouteInfo','location','storyVisibleAssetKey',
-    'state','verifiedNativeStoryForViewer','fetchWebStoryReel','hiId',
+    'state','verifiedNativeStoryForViewer','verifiedBootstrapStoryForViewer','fetchWebStoryReel','hiId',
     'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
     extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
 )(storyViewerRouteInfo,location,()=>currentlyVisible,
     {username:'fixture_story_owner',userId:'100000000000000001'},
-    ()=>({userId:'100000000000000001'}),
+    ()=>({userId:'100000000000000001'}),()=>null,
     fetchWebStoryReel,x=>x,x=>String(x?.pk||''),
     storyItemAssetKeys,()=>{},x=>Boolean(x?.video_url),x=>x?.video_url||'',
     x=>x?.display_url||'',storyAssetKey,cleanUser);
