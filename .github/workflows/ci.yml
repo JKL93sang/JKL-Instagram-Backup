@@ -81,6 +81,9 @@ jobs:
       - name: Story direct-permalink SOLO viewport and private-account safety regression
         run: node tests/story-floating-private-scan-regression.test.mjs
 
+      - name: Native-only full Story/Highlight scan and tray, zero synthetic GraphQL
+        run: node tests/story-native-only-scan-and-highlights-v1-5-119.test.mjs
+
       - name: Production fetch and XHR Story browser hooks, offline response and error bundles
         run: node tests/story-native-browser-transport-offline-v1-5-119.test.mjs
 
