@@ -4,7 +4,7 @@
 
 ## The actual v1.5.110 user test — failure evidence
 
-The user submitted the actual Firefox log `b_kkaaa - Instagram Backup Logs - 2026-11-13_05-15-12.txt` and `b_kkaaa - Instagram Backup Manifest(3).json`. Compare against the preserved v1.5.108 `03-44-44.txt` + `Manifest(2)`. **Private exports and raw Instagram URLs/cookies are never committed to this public repository.**
+The user submitted the actual Firefox log `[private-profile-redacted] - Instagram Backup Logs - 2026-11-13_05-15-12.txt` and `[private-profile-redacted] - Instagram Backup Manifest(3).json`. Compare against the preserved v1.5.108 `03-44-44.txt` + `Manifest(2)`. **Private exports and raw Instagram URLs/cookies are never committed to this public repository.**
 
 | Metric | Earlier real v1.5.108 | New real v1.5.110 |
 |---|---:|---:|
