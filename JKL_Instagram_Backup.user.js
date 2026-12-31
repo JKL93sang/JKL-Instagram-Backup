@@ -5166,6 +5166,17 @@
                                 })
                                 .then(
                                     payloads => {
+                                        // This is a separate Promise callback:
+                                        // recompute error-free bundle status here.
+                                        // Referencing the prior callback's local
+                                        // storyResponseClean silently threw and
+                                        // disabled ALL fetch-based tray capture.
+                                        const trayResponseClean =
+                                            Array.isArray(payloads) &&
+                                            payloads.length > 0 &&
+                                            !payloads.some(data =>
+                                                Array.isArray(data?.errors) &&
+                                                data.errors.length > 0);
                                         for (const data of payloads || []) {
                                             if (!data) continue;
 
@@ -5184,7 +5195,7 @@
                                             HIGHLIGHT_TRAY_NAMES.has(m.friendly) &&
                                             targetsProfile
                                         ) {
-                                            if (hasHighlightTray && storyResponseClean) {
+                                            if (hasHighlightTray && trayResponseClean) {
                                                 net.highlightTrayData = data;
                                                 net.highlightTrayUserId =
                                                     String(state.userId || '');
