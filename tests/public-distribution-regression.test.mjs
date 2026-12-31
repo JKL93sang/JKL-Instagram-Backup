@@ -75,9 +75,9 @@ const appVersion =
     )?.[1];
 
 assert.ok(metadataVersion);
-assert.equal(metadataVersion, '1.5.120');
+assert.equal(metadataVersion, '1.5.121');
 assert.equal(metadataVersion, appVersion);
-assert.match(meta('description'), /v1\.5\.120: native and HTML-first Story SOLO with visible CDN fallback; offline-qualified, live unverified/i,
+assert.match(meta('description'), /DRAFT v1\\.5\\.121: numeric Story permalink HTML proof without visible CDN; offline-only, not released/i,
     'Public main release must describe its offline-only validation honestly');
 
 
