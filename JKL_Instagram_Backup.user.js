@@ -4242,10 +4242,20 @@
     }
     // Cache only successful Instagram-first-party Story data seen in the
     // normal viewer. No script-created request or GraphQL replay is involved.
+    // Instagram may rename its first-party persisted GraphQL operation.
+    // The *request* must explicitly target exactly one numeric owner or
+    // Highlight reel; the *response* must separately prove the exact
+    // Story root, reel and each child. Friendly name is diagnostic only.
+    function nativeStoryRequestCandidate(meta) {
+        const ids=meta?.variables?.reel_ids_arr;
+        if (!Array.isArray(ids) || ids.length!==1) return false;
+        const id=String(ids[0]||'');
+        return /^\d+$/.test(id) || /^highlight:\d+$/.test(id);
+    }
+
     function captureNativeStoryReel(data, meta) {
         const requested = meta?.variables?.reel_ids_arr;
-        if (!STORY_REEL_NAMES.has(String(meta?.friendly || '')) ||
-            !Array.isArray(requested) || requested.length !== 1 ||
+        if (!nativeStoryRequestCandidate(meta) ||
             !/^\d+$/.test(String(requested[0] || '')) ||
             !data || typeof data !== 'object' ||
             (Array.isArray(data.errors) && data.errors.length) ||
@@ -4253,9 +4263,18 @@
             return false;
         }
         const route = storyActiveRouteInfo(location.href);
+        const userId = String(requested[0]);
+        // A first-party Story preload on the exact current PROFILE also
+        // belongs to the scan, but only with the separately resolved
+        // authenticated account ID. Never accept another user's tray.
+        const profile = cleanUser(currentProfile()).toLowerCase();
+        const expectedName = route?.username?.toLowerCase() ||
+            (profile && profile===cleanUser(state.username).toLowerCase() &&
+                String(state.userId||'')===userId ? profile : '');
         const reels = storyReelRoot(data)?.reels_media;
-        if (!route || !Array.isArray(reels) || reels.length !== 1) return false;
-        const reel = reels[0], userId = String(requested[0]);
+        if (!expectedName || !Array.isArray(reels) || reels.length !== 1)
+            return false;
+        const reel = reels[0];
         const actualReelId = hiId(reel?.id);
         // Instagram uses both reel.user and reel.owner representations.
         // Never accept two contradictory owners, or a foreign child.
@@ -4270,7 +4289,7 @@
             ownerIds.some(id => id !== userId) ||
             !username ||
             usernames.some(name => name !== username) ||
-            route.username.toLowerCase() !== username ||
+            expectedName !== username ||
             !Array.isArray(reel?.items) || reel.items.length < 1 ||
             reel.items.length > 200 ||
             reel.items.some(item =>
@@ -4318,8 +4337,7 @@
     // all match. Never derive a highlight from a numeric count or title.
     function captureNativeHighlightReel(data, meta) {
         const requested = meta?.variables?.reel_ids_arr;
-        if (!STORY_REEL_NAMES.has(String(meta?.friendly || '')) ||
-            !Array.isArray(requested) || requested.length !== 1 ||
+        if (!nativeStoryRequestCandidate(meta) ||
             !/^highlight:\d+$/.test(String(requested[0] || '')) ||
             !data || typeof data !== 'object' ||
             (Array.isArray(data.errors) && data.errors.length) ||
@@ -4387,7 +4405,7 @@
     // the same requested reel. Its failure must not leave the old cached
     // media eligible for a later click or bulk scan.
     function invalidateNativeStoryRequestedReel(meta) {
-        if (!STORY_REEL_NAMES.has(String(meta?.friendly || ''))) return;
+        if (!nativeStoryRequestCandidate(meta)) return;
         const ids=meta?.variables?.reel_ids_arr;
         if (!Array.isArray(ids) || ids.length!==1) return;
         const id=String(ids[0]||'');
@@ -5090,7 +5108,7 @@
 
                             if (!knownProfileQuery &&
                                 !currentProfile() &&
-                                !STORY_REEL_NAMES.has(m.friendly)) {
+                                !nativeStoryRequestCandidate(m)) {
                                 return;
                             }
 
@@ -5120,7 +5138,7 @@
                                     }
 
                                     const payloads = nativeGraphQLResponsePayloads(text);
-                                    if (STORY_REEL_NAMES.has(m.friendly))
+                                    if (nativeStoryRequestCandidate(m))
                                         invalidateNativeStoryRequestedReel(m);
                                     // Reject the whole native Story response if any
                                     // Relay JSON-lines fragment reports errors.
@@ -5129,7 +5147,7 @@
                                             Array.isArray(data?.errors) &&
                                             data.errors.length > 0);
                                     if (Number(r.status || 0) === 200 &&
-                                        STORY_REEL_NAMES.has(m.friendly) &&
+                                        nativeStoryRequestCandidate(m) &&
                                         storyResponseClean) {
                                         for (const data of payloads) {
                                             captureNativeStoryReel(data, m);
@@ -5330,7 +5348,7 @@
                             GRID_NAMES.has(meta.friendly) ||
                             REEL_NAMES.has(meta.friendly) ||
                             HIGHLIGHT_TRAY_NAMES.has(meta.friendly) ||
-                            STORY_REEL_NAMES.has(meta.friendly) ||
+                            nativeStoryRequestCandidate(meta) ||
                             currentProfile()
                         )
                     ) {
@@ -5365,7 +5383,7 @@
 
                                     const payloads = typeof raw === 'string'
                                         ? nativeGraphQLResponsePayloads(raw) : [raw];
-                                    if (STORY_REEL_NAMES.has(meta.friendly))
+                                    if (nativeStoryRequestCandidate(meta))
                                         invalidateNativeStoryRequestedReel(meta);
                                     if (!payloads.length) {
                                         const knownProfileQuery =
@@ -5387,7 +5405,7 @@
                                     for (const data of payloads) {
                                         if (!data) continue;
                                     if (Number(this.status || 0) === 200 &&
-                                        STORY_REEL_NAMES.has(meta.friendly) &&
+                                        nativeStoryRequestCandidate(meta) &&
                                         storyResponseClean) {
                                         captureNativeStoryReel(data, meta);
                                         captureNativeHighlightReel(data, meta);
