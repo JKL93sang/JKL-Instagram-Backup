@@ -167,5 +167,5 @@ state.username=username;
 assert.equal(bootstrap(username,videoId,visible.key),null,
   'verified profile state with different user ID cannot be overridden by HTML');
 state.userId='';state.username='';
-assert.match(src,/@version\s+1\.5\.120/);
+assert.match(src,/@version\s+1\.5\.121/);
 console.log('PASS actual HTML bootstrap Story parser and resolver: same-page photo JPG and blob-video MP4, no network, strong owner/route/visibility, 13+ negative/ambiguity cases');
