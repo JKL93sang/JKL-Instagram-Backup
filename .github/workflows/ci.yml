@@ -81,6 +81,9 @@ jobs:
       - name: Story direct-permalink SOLO viewport and private-account safety regression
         run: node tests/story-floating-private-scan-regression.test.mjs
 
+      - name: Production fetch and XHR Story browser hooks, offline response and error bundles
+        run: node tests/story-native-browser-transport-offline-v1-5-119.test.mjs
+
       - name: Independent public Web Story JSON shape, exact photo and video without network
         run: node tests/story-real-web-schema-offline-v1-5-119.test.mjs
 
