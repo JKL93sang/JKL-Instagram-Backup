@@ -85,7 +85,7 @@ state.feedbackRequired=false;
 
 let relayCount=0;
 const fetchWebStoryReel=prod('fetchWebStoryReel',[
-  'storyViewerRouteInfo','verifiedNativeStoryForViewer','location',
+  'storyActiveRouteInfo','verifiedNativeStoryForViewer','location',
   'verifiedNativeStoryForScan'
 ])(()=>null,()=>null,{href:'https://www.instagram.com/'},verify);
 assert.equal((await fetchWebStoryReel('highlight:'+hid,true,'HIGHLIGHT Fixture'))[0].id,
