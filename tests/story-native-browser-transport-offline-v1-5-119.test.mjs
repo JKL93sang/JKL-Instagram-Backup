@@ -97,13 +97,23 @@ assert.equal(net.storyNativeByUsername.get(username)?.userId,ownerId,
   'real FETCH response path captures Story on username-only route');
 net.storyNativeByUsername.clear();
 
+// Browser frameworks may call fetch(new Request(...)) instead of a string.
+// The real hook must inspect the cloned request body without any replay.
+const browserRequest=new Request(endpoint,{method:'POST',body});
+await window.fetch(browserRequest);
+await tick();
+assert.equal(fetchCalls,2,'native Request-object observer adds no network call');
+assert.equal(net.storyNativeByUsername.get(username)?.userId,ownerId,
+  'actual fetch(Request) clone.text() path captures Story successfully');
+net.storyNativeByUsername.clear();
+
 served=JSON.stringify({errors:[{message:'missing_required_variable_value'}]})+
   '\n'+JSON.stringify(valid);
 await window.fetch(endpoint,{method:'POST',body});
 await tick();
 assert.equal(net.storyNativeByUsername.size,0,
   'error-bearing JSON-lines FETCH response must NEVER grant a Story');
-assert.equal(fetchCalls,2);
+assert.equal(fetchCalls,3);
 served=JSON.stringify(valid);
 const xhr=new FakeXHR();
 xhr.open('POST',endpoint);
@@ -111,6 +121,17 @@ xhr.send(body);
 assert.equal(xhrCalls,1,'native XHR observer must not create extra requests');
 assert.equal(net.storyNativeByUsername.get(username)?.userId,ownerId,
   'actual XHR load handler captures valid browser-native Story');
+net.storyNativeByUsername.clear();
+
+// Browser XHR may parse JSON into responseType=json before load.
+const xhrJson=new FakeXHR();
+xhrJson.responseType='json';
+xhrJson.response=structuredClone(valid);
+xhrJson.open('POST',endpoint);
+xhrJson.send(body);
+assert.equal(xhrCalls,2,'native XHR responseType=json requires no extra request');
+assert.equal(net.storyNativeByUsername.get(username)?.userId,ownerId,
+  'actual XHR JSON-object load handler captures valid Story');
 net.storyNativeByUsername.clear();
 
 served=JSON.stringify({errors:[{message:'missing_required_variable_value'}]})+
@@ -122,6 +143,13 @@ assert.equal(net.storyNativeByUsername.size,0,
   'error-bearing JSON-lines XHR response must NEVER grant a Story');
 assert.deepEqual(limits,{rate:0,feedback:0,auth:0},
   'no fabricated challenge or rate limit');
-assert.equal(fetchCalls,2);
-assert.equal(xhrCalls,2);
-console.log('PASS production installHooks FETCH+XHR native Story capture (2 original requests only); error-fragment bundles refused');
+assert.equal(fetchCalls,3);
+assert.equal(xhrCalls,3);
+
+// A non-GraphQL GET must not grant cached Story data.
+served=JSON.stringify(valid);
+await window.fetch(endpoint,{method:'GET'});
+await tick();
+assert.equal(fetchCalls,4);
+assert.equal(net.storyNativeByUsername.size,0);
+console.log('PASS production fetch(string)+fetch(Request)+XHR(text)+XHR(json) native Story hooks, no replays; error-fragment bundles and non-GraphQL GET refused');
