@@ -20,7 +20,7 @@ const route=v=>{
   const m=u.pathname.match(/^\/stories\/([A-Za-z0-9._]{1,30})\/?$/);
   return m?{kind:'story-viewer',username:m[1]}:null;
 };
-const state={apiUnhealthy:false,feedbackRequired:false,rateLimited:false};
+const state={apiUnhealthy:false,feedbackRequired:false,rateLimited:false,userId:ownerId,username};
 const cleanUser=x=>String(x||'').replace(/[^A-Za-z0-9._]/g,'');
 const normalizePk=prod('normalizePk')();
 const bestImage=prod('bestImage')(),bestVideo=prod('bestVideo')(),isVideo=prod('isVideo')();
@@ -29,7 +29,7 @@ const storyItemAssetKeys=prod('storyItemAssetKeys',['storyAssetKey','bestVideo',
   storyAssetKey,bestVideo,bestImage);
 const storyReelRoot=prod('storyReelRoot',['STORY_REEL_ROOT_KEY'])(
   'xdt_api__v1__feed__reels_media');
-const net={storyNativeByUsername:new Map()};
+const net={storyNativeByUsername:new Map(),highlightTrayData:null,highlightTrayUserId:'',highlightTraySeenAt:0};
 const names=new Set(['PolarisStoriesV3ReelPageStandaloneQuery']);
 const candidate=prod('nativeStoryRequestCandidate')();
 const invalidate=prod('invalidateNativeStoryRequestedReel',[
@@ -71,11 +71,15 @@ class FakeXHR {
   send(){xhrCalls++;this.responseText=served;this.events.get('load')?.call(this);}
 }
 const empty=new Set();
+const trayNames=new Set(['PolarisProfileStoryHighlightsTrayContentQuery']);
+const trayKey='xdt_api__v1__user_id__paginated_highlights_tray_connection';
+const trayConn=data=>data?.data?.[trayKey]||null;
+const belongs=meta=>String(meta?.variables?.user_id||'')===ownerId;
 let limits={rate:0,feedback:0,auth:0};
 const context={
   window,XMLHttpRequest:FakeXHR,net,APP:{NAME:'Offline JKL test'},
   Headers,Request,URLSearchParams,console,
-  parseReq,captureRelayContract:()=>{},HIGHLIGHT_TRAY_NAMES:empty,
+  parseReq,captureRelayContract:()=>{},HIGHLIGHT_TRAY_NAMES:trayNames,
   STORY_REEL_NAMES:names,nativeStoryRequestCandidate:candidate,GRID_NAMES:empty,REEL_NAMES:empty,
   currentProfile:()=>'',nativeGraphQLResponsePayloads:payloads,
   feedbackRequiredIn:()=>false,instagramAuthChallengeIn:()=>false,
@@ -87,7 +91,7 @@ const context={
   keyedConnection:()=>null,
   GRID_CONNECTION_KEY:'not_used',REEL_CONNECTION_KEY:'not_used',
   TAGGED_CONNECTION_KEY:'not_used',HIGHLIGHT_TRAY_CONNECTION_KEY:'not_used',
-  highlightTrayConn:()=>null,requestTargetsCurrentProfile:()=>false,
+  highlightTrayConn:trayConn,requestTargetsCurrentProfile:belongs,
   captureTagged:()=>{},captureGrid:()=>{},captureReels:()=>{},
 };
 const inject=Object.keys(context);
@@ -159,4 +163,32 @@ await window.fetch(endpoint,{method:'GET'});
 await tick();
 assert.equal(fetchCalls,5);
 assert.equal(net.storyNativeByUsername.size,0);
+// A verified Highlight tray is only an all-fragments-clean first-party
+// native response. Never let a valid later fragment override an earlier
+// GraphQL error (or the other way around).
+const trayBody=new URLSearchParams({
+  fb_api_req_friendly_name:'PolarisProfileStoryHighlightsTrayContentQuery',
+  variables:JSON.stringify({user_id:ownerId})
+}).toString();
+const tray={data:{[trayKey]:{edges:[],page_info:{has_next_page:false}}}};
+served=JSON.stringify(tray);
+await window.fetch(endpoint,{method:'POST',body:trayBody});
+await tick();
+assert.deepEqual(net.highlightTrayData,tray,'valid native tray is cached');
+assert.equal(net.highlightTrayUserId,ownerId);
+assert.ok(Number.isFinite(net.highlightTraySeenAt));
+
+served=JSON.stringify({errors:[{message:'partial-error'}]})+'\n'+JSON.stringify(tray);
+await window.fetch(endpoint,{method:'POST',body:trayBody});
+await tick();
+assert.equal(net.highlightTrayData,null,'error-FIRST bundle invalidates Highlight tray');
+
+served=JSON.stringify(tray)+'\n'+JSON.stringify({errors:[{message:'partial-error'}]});
+const xhrTray=new FakeXHR();
+xhrTray.open('POST',endpoint);
+xhrTray.send(trayBody);
+assert.equal(net.highlightTrayData,null,'error-LAST bundle invalidates Highlight tray');
+assert.equal(fetchCalls,7,'each first-party fetch observed once; zero replay');
+assert.equal(xhrCalls,4,'each first-party XHR observed once; zero replay');
+
 console.log('PASS production fetch(string)+fetch(Request)+XHR(text)+XHR(json) native Story hooks, no replays; error-fragment bundles and non-GraphQL GET refused');
