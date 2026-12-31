@@ -143,6 +143,25 @@ scripts.push({textContent:'window.__bbox = '+JSON.stringify(copy)+';'});
 assert.equal(bootstrap(username,videoId,visible.key),null,
   'two different CDN URLs for same rendered media are ambiguous, reject');
 scripts=[{textContent:bootstrapScript}];
+
+// An arbitrary URL on instagram.com is NOT a downloadable Story CDN
+// resource. In particular, the pre-existing storyAssetKey() accepts
+// instagram.com for display-equivalence checks; the new HTML permalink
+// admission must use the stricter actual CDN-host proof.
+const wrongHost=structuredClone(jsonWrap);
+wrongHost.__bbox.result.data.xdt_api__v1__feed__reels_media.reels_media[0]
+  .items[1].video_versions[0].url=
+    'https://www.instagram.com/api/v1/feed/reels_media/video.mp4';
+scripts=[{textContent:'window.__bbox = '+JSON.stringify(wrongHost)+';'}];
+assert.equal(bootstrap(username,videoId,'') ,null,
+  'a same-owner numeric Story must reject a non-CDN instagram.com API URL');
+wrongHost.__bbox.result.data.xdt_api__v1__feed__reels_media.reels_media[0]
+  .items[1].video_versions[0].url=
+    'https://cdninstagram.com.evil.example/v/video.mp4';
+scripts=[{textContent:'window.__bbox = '+JSON.stringify(wrongHost)+';'}];
+assert.equal(bootstrap(username,videoId,''),null,
+  'lookalike CDN suffix is not trusted');
+scripts=[{textContent:bootstrapScript}];
 const bad=structuredClone(jsonWrap);
 bad.__bbox.result.data.xdt_api__v1__feed__reels_media.reels_media[0].user.username='someoneelse';
 scripts=[{textContent:JSON.stringify(bad)}];
