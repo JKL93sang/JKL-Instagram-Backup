@@ -353,6 +353,8 @@
         storyReelDoc: '',
         // Browser-native Story data: transient, target-bound; never persisted.
         storyNativeByUsername: new Map(),
+        // Bounded first-party Highlight reel evidence; no synthetic relay.
+        storyNativeHighlightById: new Map(),
     };
 
     let ui = {};
@@ -4310,6 +4312,76 @@
         return captured;
     }
 
+    // First-party Highlight detail observed by the browser only. The
+    // requested highlight, returned reel, and verified profile owner must
+    // all match. Never derive a highlight from a numeric count or title.
+    function captureNativeHighlightReel(data, meta) {
+        const requested = meta?.variables?.reel_ids_arr;
+        if (!STORY_REEL_NAMES.has(String(meta?.friendly || '')) ||
+            !Array.isArray(requested) || requested.length !== 1 ||
+            !/^highlight:\d+$/.test(String(requested[0] || '')) ||
+            !data || typeof data !== 'object' ||
+            (Array.isArray(data.errors) && data.errors.length) ||
+            !/^\d+$/.test(String(state.userId || '')) ||
+            !cleanUser(state.username) ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired)
+            return false;
+        const id=hiId(String(requested[0]));
+        const reels=storyReelRoot(data)?.reels_media;
+        if (!Array.isArray(reels) || reels.length !== 1) return false;
+        const reel=reels[0];
+        if (hiId(reel?.id) !== id ||
+            !Array.isArray(reel?.items) || reel.items.length < 1 ||
+            reel.items.length > 200) return false;
+        const owners=[reel?.user,reel?.owner].filter(x=>x && typeof x==='object');
+        const ownerIds=owners.map(x=>
+            String(x?.pk||x?.id||'').split('_')[0]).filter(Boolean);
+        const usernames=owners.map(x=>
+            cleanUser(x?.username||'').toLowerCase()).filter(Boolean);
+        const user=cleanUser(state.username).toLowerCase();
+        if (!owners.length || !ownerIds.length || !usernames.length ||
+            ownerIds.some(uid=>uid!==String(state.userId)) ||
+            usernames.some(name=>name!==user)) return false;
+        const ids=reel.items.map(normalizePk);
+        if (ids.some(pk=>!/^\d+$/.test(pk)) ||
+            new Set(ids).size!==ids.length ||
+            reel.items.some(item=>{
+                const url=isVideo(item)?bestVideo(item):bestImage(item,false);
+                if (!url || !storyAssetKey(url)) return true;
+                return [item?.user,item?.owner].filter(Boolean).some(owner=>{
+                    const uid=String(owner?.pk||owner?.id||'').split('_')[0];
+                    const name=cleanUser(owner?.username||'').toLowerCase();
+                    return (uid && uid!==String(state.userId)) ||
+                        (name && name!==user);
+                });
+            })) return false;
+        net.storyNativeHighlightById.set(id,{
+            id, userId:String(state.userId),username:user,
+            reels:[reel], capturedAt:Date.now(),
+        });
+        if (net.storyNativeHighlightById.size>20)
+            net.storyNativeHighlightById.delete(
+                net.storyNativeHighlightById.keys().next().value);
+        return true;
+    }
+
+    function verifiedNativeStoryForScan(reelId,isHighlight) {
+        const key=String(reelId||'');
+        const id=isHighlight ? hiId(key) : key;
+        const user=cleanUser(state.username).toLowerCase();
+        const rec=isHighlight
+            ? net.storyNativeHighlightById.get(id)
+            : net.storyNativeByUsername.get(user);
+        if (!/^\d+$/.test(id) || !/^\d+$/.test(String(state.userId||'')) ||
+            !user || !rec || rec.userId!==String(state.userId) ||
+            rec.username!==user || !Number.isFinite(rec.capturedAt) ||
+            Date.now()-rec.capturedAt<0 || Date.now()-rec.capturedAt>120000 ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired ||
+            (isHighlight ? rec.id!==id : id!==String(state.userId)))
+            return null;
+        return rec.reels;
+    }
+
     function parseReq(
         url,
         method,
@@ -5039,8 +5111,10 @@
                                     if (Number(r.status || 0) === 200 &&
                                         STORY_REEL_NAMES.has(m.friendly) &&
                                         storyResponseClean) {
-                                        for (const data of payloads)
+                                        for (const data of payloads) {
                                             captureNativeStoryReel(data, m);
+                                            captureNativeHighlightReel(data, m);
+                                        }
                                     }
                                     if (!payloads.length &&
                                         Number(r.status || 0) === 200 &&
@@ -5286,8 +5360,10 @@
                                         if (!data) continue;
                                     if (Number(this.status || 0) === 200 &&
                                         STORY_REEL_NAMES.has(meta.friendly) &&
-                                        storyResponseClean)
+                                        storyResponseClean) {
                                         captureNativeStoryReel(data, meta);
+                                        captureNativeHighlightReel(data, meta);
+                                    }
                                     const hasGridConnection =
                                         !!keyedConnection(data, GRID_CONNECTION_KEY);
                                     const hasReelConnection =
@@ -11474,46 +11550,15 @@
             return native.reels;
         }
 
-        const doc =
-            net.storyReelDoc ||
-            APP.STORY_REEL_FALLBACK_DOC;
-
-        const variables = {
-            reel_ids_arr: [
-                String(reelId),
-            ],
-            __relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider:
-                true,
-        };
-
-        if (isHighlight) {
-            variables.is_highlight =
-                true;
-        }
-
-        const d =
-            await webRelayGql(
-                doc,
-                variables,
-                'PolarisStoriesV3ReelPageStandaloneQuery',
-                {
-                    endpoint: 'query',
-                    rootField:
-                        STORY_REEL_ROOT_KEY,
-                }
-            );
-
-        const reels =
-            storyReelsFromPayload(
-                d
-            );
-
-        if (!reels) {
+        // Full STORY/HIGHLIGHT scans must not reuse fixed, unverified
+        // standalone Relay variables (previously error 1675012).
+        // Existing authenticated native observations only; otherwise
+        // return INCOMPLETE via the caller's existing catch branch.
+        const reels=verifiedNativeStoryForScan(reelId,isHighlight);
+        if (!reels)
             throw new Error(
-                `${label}: Web GraphQL reels_media root missing.`
-            );
-        }
-
+                label + ': aucune réponse Story/Highlight native vérifiée ; ' +
+                'requête GraphQL reconstruite interdite, couverture INCOMPLETE.');
         return reels;
     }
 
@@ -11627,58 +11672,11 @@
             };
         }
 
-        const doc =
-            net.highlightTrayDoc ||
-            APP.HIGHLIGHT_TRAY_FALLBACK_DOC;
-
-        const variables =
-            net.highlightTrayVariables &&
-            typeof net.highlightTrayVariables ===
-                'object'
-                ? JSON.parse(
-                    JSON.stringify(
-                        net.highlightTrayVariables
-                    )
-                )
-                : {
-                    user_id:
-                        String(
-                            state.userId
-                        ),
-                };
-
-        variables.user_id =
-            String(
-                state.userId
-            );
-
-        const endpoint =
-            net.highlightTrayEndpoint === 'query'
-                ? 'query'
-                : 'api';
-
-        const friendly =
-            net.highlightTrayFriendly ||
-            'PolarisProfileStoryHighlightsTrayContentQuery';
-
-        const d =
-            await webRelayGql(
-                doc,
-                variables,
-                friendly,
-                {
-                    endpoint,
-                    rootField:
-                        endpoint === 'query'
-                            ? HIGHLIGHT_TRAY_CONNECTION_KEY
-                            : '',
-                }
-            );
-
-        return {
-            data: d,
-            source: 'graphql',
-        };
+        // Never construct a guessed Highlight tray request when the
+        // browser has not supplied a target-scoped native response.
+        throw new Error(
+            'HIGHLIGHT tray: aucune réponse native vérifiée ; ' +
+            'requête GraphQL reconstruite interdite, couverture INCOMPLETE.');
     }
 
     async function scanHighlights() {
