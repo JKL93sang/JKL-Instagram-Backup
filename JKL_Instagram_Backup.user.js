@@ -5183,9 +5183,7 @@
                                             HIGHLIGHT_TRAY_NAMES.has(m.friendly) &&
                                             targetsProfile
                                         ) {
-                                            if (hasHighlightTray && !(
-                                                Array.isArray(data?.errors) &&
-                                                data.errors.length)) {
+                                            if (hasHighlightTray && storyResponseClean) {
                                                 net.highlightTrayData = data;
                                                 net.highlightTrayUserId =
                                                     String(state.userId || '');
@@ -5425,9 +5423,7 @@
                                         HIGHLIGHT_TRAY_NAMES.has(meta.friendly) &&
                                         targetsProfile
                                     ) {
-                                        if (hasHighlightTray && !(
-                                            Array.isArray(data?.errors) &&
-                                            data.errors.length)) {
+                                        if (hasHighlightTray && storyResponseClean) {
                                             net.highlightTrayData = data;
                                             net.highlightTrayUserId =
                                                 String(state.userId || '');
