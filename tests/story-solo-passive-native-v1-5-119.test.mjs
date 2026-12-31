@@ -25,18 +25,19 @@ const net={storyNativeByUsername:new Map()};
 const cleanUser=x=>String(x||'').replace(/[^A-Za-z0-9._]/g,'');
 const pk=v=>String(v?.pk||v?.id||'').split('_')[0];
 const sr=data=>data?.data?.xdt_api__v1__feed__reels_media||null;
-const capture=new Function('STORY_REEL_NAMES','storyActiveRouteInfo',
+const candidate=new Function(extract('nativeStoryRequestCandidate')+'\nreturn nativeStoryRequestCandidate;')();
+const capture=new Function('nativeStoryRequestCandidate','storyActiveRouteInfo',
   'storyReelRoot','state','location','hiId','cleanUser','normalizePk',
-  'storyItemAssetKeys','net','isVideo','bestVideo','bestImage','storyAssetKey',
+  'storyItemAssetKeys','net','isVideo','bestVideo','bestImage','storyAssetKey','currentProfile',
   extract('captureNativeStoryReel')+'\nreturn captureNativeStoryReel;'
-)(new Set(['PolarisStoriesV3ReelPageStandaloneQuery']),route,sr,state,
+)(candidate,route,sr,state,
   location,x=>String(x||'').replace(/^highlight:/,''),cleanUser,pk,
   x=>new Set([x?.display_url||''].filter(Boolean)),net,
   x=>Boolean(x?.video_url),x=>x?.video_url||'',
   x=>x?.display_url||'',x=> {
     try {const u=new URL(String(x||''));return u.hostname.endsWith('cdninstagram.com')?u.pathname:'';}
     catch{return '';}
-  });
+  },()=>'' );
 const verify=new Function('cleanUser','storyActiveRouteInfo','location','net','state',
   extract('verifiedNativeStoryForViewer')+'\nreturn verifiedNativeStoryForViewer;'
 )(cleanUser,route,location,net,state);
@@ -96,7 +97,10 @@ function scenario(label,mutate){
   assert.equal(capture(d,m),false,label);
   assert.equal(verify(username),null,label+' must not leave authorization');
 }
-scenario('wrong native query',(_d,m)=>m.friendly='UnrelatedGraphQL');
+assert.equal(capture(payload,{...meta,friendly:'NativeRenamedStoryQuery'}),true,
+  'renamed GraphQL accepted ONLY via exact response root, owner and request ID');
+net.storyNativeByUsername.clear();
+scenario('wrong native response shape',d=>delete d.data.xdt_api__v1__feed__reels_media);
 scenario('wrong request owner',(_d,m)=>m.variables.reel_ids_arr=['888888']);
 scenario('extra requested profile',(_d,m)=>m.variables.reel_ids_arr.push('888888'));
 scenario('actual reel owner conflicts',d=>d.data.xdt_api__v1__feed__reels_media.reels_media[0].user.id='444444');
