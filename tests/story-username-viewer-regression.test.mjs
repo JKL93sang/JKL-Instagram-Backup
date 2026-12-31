@@ -130,7 +130,7 @@ const fetchStandaloneMediaInfo=async id=>{
     calls.push(['media',id]);return {pk:id};
 };
 const resolveStoryViewerItem=new Function(
-    'storyViewerRouteInfo','location','storyVisibleAssetKey',
+    'storyActiveRouteInfo','location','storyVisibleAssetKey',
     'state','verifiedNativeStoryForViewer','fetchWebStoryReel','hiId',
     'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
     extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
