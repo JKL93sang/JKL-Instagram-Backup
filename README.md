@@ -1,8 +1,23 @@
 # JKL Instagram Backup
 
-## Stable v1.5.109 — Firefox-verified Story SOLO and safe partial archives
+## Official release v1.5.119 — offline-qualified, real Instagram compatibility UNVERIFIED
 
-**Official stable installation:** [Install JKL Instagram Backup v1.5.109](https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/main/JKL_Instagram_Backup.user.js).
+**One official installation / automatic Tampermonkey updates:** [Install or update JKL Instagram Backup v1.5.119](https://raw.githubusercontent.com/JKL93sang/JKL-Instagram-Backup/main/JKL_Instagram_Backup.user.js). Both `@updateURL` and `@downloadURL` point to the same `main` source. **Never install a DRAFT/test branch as a second script.** If the user removed both earlier copies, this is a fresh single installation, not an update to a nonexistent script.
+
+**Release scope and known limitations:**
+- The native Story viewer routes `/stories/<username>/` and `/stories/<username>/<mediaId>/`, Story scans and Highlights now use only exact, recent, identity-verified responses that Instagram itself loaded in the browser. The script no longer issues the previously failing synthetic standalone Story/Highlight GraphQL request. If no verified native data is present, the function **fails closed with `INCOMPLETE`** rather than guessing or silently declaring completion.
+- Partial authenticated profile/carousel recovery includes earlier v1.5.110–1.5.118 fixes; the historic example **121 verified PROFILE parent posts vs Instagram's 122 counter** remains **INCOMPLETE**. Five individually verified accessible children of one six-count carousel can be eligible for **PARTIAL**; 170 eligible units are **not** proof that 170 files exist on disk or that the sixth child has been found.
+- **Verification boundary:** GitHub CI [#530](https://github.com/JKL93sang/JKL-Instagram-Backup/actions/runs/52884657846) passed 62/62 checks on the v1.5.119 experimental source, with wholly offline synthetic browser responses. Live Firefox behavior of this newer native Story flow **is not verified**, and CI success does **not** establish that the account is safe from an Instagram restriction.
+- The owner reported two prior account suspensions and a 2026-11-13 appeal. Real-account testing must remain minimal, avoid any repeated full scans/HAR/API experimentation, and stop at any restriction, CAPTCHA, challenge or unusual warning. Publishing to `main` is **not** authorization for uncontrolled live testing.
+- No reset/migration of Tampermonkey local data or downloaded folders is performed by upgrading. Removing scripts before this release may affect extension-local data; installation or CI cannot prove the old local ledger was preserved.
+
+[Source and prior development PR #35](https://github.com/JKL93sang/JKL-Instagram-Backup/pull/35) · [Story incident #34](https://github.com/JKL93sang/JKL-Instagram-Backup/issues/34) · [v1.5.118 PROFILE recovery PR #32](https://github.com/JKL93sang/JKL-Instagram-Backup/pull/32)
+
+---
+
+## Previous stable v1.5.109 — Firefox-verified historical release
+
+**Historical v1.5.109 source (review only):** [commit 624e7f8d](https://github.com/JKL93sang/JKL-Instagram-Backup/blob/624e7f8d1fd4eab545a3f8f64b54b9fd5e5e280d/JKL_Instagram_Backup.user.js). For installation use v1.5.119 above, not the historical snapshot.
 
 - **Story SOLO:** Instagram may open the real Story viewer as `/stories/<username>/`, without a numeric media ID. The floating download button now appears there; on click, the script retrieves authenticated same-account Story data and identifies the actual visible item. It refuses ambiguous choices or a changed viewer rather than downloading a guessed Story.
 - **Real Firefox acceptance:** the user verified the floating button and successful one-click Story download on v1.5.107. Stable v1.5.109 ships the same verified Story logic with the official `main` update/download URLs. Full [Userscript CI #445](https://github.com/JKL93sang/JKL-Instagram-Backup/actions/runs/43357865982) passed.
