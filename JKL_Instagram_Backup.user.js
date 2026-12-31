@@ -17708,7 +17708,13 @@
         return null;
     }
 
-    function verifiedBootstrapStoryForViewer(username, expectedId, visibleKey) {
+    function verifiedBootstrapStoryForViewer(username, expectedId, visibleKey, diagnostic=null) {
+        // Counters ONLY: never retain or log JSON, URLs, media IDs,
+        // usernames, cookies or source fragments.
+        if (diagnostic) Object.assign(diagnostic,{
+            scripts:0, markers:0, structuredReels:0,
+            ownerMatches:0, visibleMatches:0, distinctMatches:0,
+        });
         const route=storyActiveRouteInfo(location.href);
         const user=cleanUser(username).toLowerCase();
         if (!route || route.username.toLowerCase()!==user ||
@@ -17727,13 +17733,16 @@
             if (!text || text.length>3500000) continue;
             scanned+=text.length;
             if (scanned>14000000) break;
+            if (diagnostic) diagnostic.scripts++;
             let index=-1,count=0;
             while (count++<12 && (index=text.indexOf(marker,index+1))>=0) {
+                if (diagnostic) diagnostic.markers++;
                 const root=storyBootstrapObjectAfterKey(text,index+marker.length);
                 if (!Array.isArray(root?.reels_media) ||
                     root.reels_media.length<1 ||
                     root.reels_media.length>20) continue;
                 for (const reel of root.reels_media) {
+                    if (diagnostic) diagnostic.structuredReels++;
                     const owners=[reel?.user,reel?.owner]
                         .filter(x=>x && typeof x==='object');
                     const ids=owners.map(x=>
@@ -17750,6 +17759,7 @@
                             String(state.userId)!==reelId) ||
                         !Array.isArray(reel.items) || reel.items.length>200)
                         continue;
+                    if (diagnostic) diagnostic.ownerMatches++;
                     const used=new Set();
                     for (const item of reel.items) {
                         const id=normalizePk(item);
@@ -17767,6 +17777,7 @@
                             !storyItemAssetKeys(item).has(visibleKey))
                             continue;
                         const key=id+':'+storyAssetKey(mediaUrl);
+                        if (diagnostic) diagnostic.visibleMatches++;
                         found.set(key,{
                             userId:reelId,username:user,
                             reels:[{...reel,items:[item]}],
@@ -17778,6 +17789,7 @@
         }
         // Identical inline copies are deduplicated. Different matches,
         // owners or target URLs remain ambiguous and cannot download.
+        if (diagnostic) diagnostic.distinctMatches=found.size;
         return found.size===1 ? found.values().next().value : null;
     }
 
@@ -17793,12 +17805,26 @@
 
         const visibleBefore=storyVisibleAssetKey();
         const username=before.username;
-        const native=verifiedNativeStoryForViewer(username) ||
-            verifiedBootstrapStoryForViewer(username,expectedId,visibleBefore);
-        if(!native)
+        const captured=verifiedNativeStoryForViewer(username);
+        const diagnostic={};
+        const native=captured ||
+            verifiedBootstrapStoryForViewer(
+                username,expectedId,visibleBefore,diagnostic);
+        if(!native) {
+            // Generated locally on an existing click, with zero new
+            // Instagram traffic and no private identifiers in the log.
+            log('SINGLE STORY local proof absent: native=0, visible='+
+                Number(Boolean(visibleBefore))+', html_scripts='+
+                (diagnostic.scripts||0)+', html_markers='+
+                (diagnostic.markers||0)+', html_reels='+
+                (diagnostic.structuredReels||0)+', owner_matches='+
+                (diagnostic.ownerMatches||0)+', asset_matches='+
+                (diagnostic.visibleMatches||0)+', distinct_matches='+
+                (diagnostic.distinctMatches||0)+'.', 'warn');
             throw new Error(
                 'SINGLE STORY: aucune Story native vérifiée pour le lecteur ; ' +
                 'aucune requête Instagram supplémentaire effectuée.');
+        }
         const userId=native.userId;
         if(!/^\d+$/.test(userId) ||
             (state.username.toLowerCase()===username.toLowerCase() &&
