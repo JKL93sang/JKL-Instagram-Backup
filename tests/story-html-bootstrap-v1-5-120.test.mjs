@@ -59,12 +59,14 @@ const bootstrap=prod('verifiedBootstrapStoryForViewer',[
 
 assert.equal(bootstrap(username,photoId,storyAssetKey(photoUrl))?.source,
   'HTML_BOOTSTRAP_VISIBLE_ONLY','same owner + exact visible photo accepted');
+location.href='https://www.instagram.com/stories/'+username+'/'+videoId+'/';
 assert.equal(bootstrap(username,videoId,storyAssetKey(posterUrl))
   ?.reels[0].items[0].pk,videoId,
   'a blob-backed video can use the native HTML poster to prove the MP4 identity');
 assert.equal(bootstrap(username,videoId,storyAssetKey(videoUrl))
   ?.reels[0].items[0].pk,videoId,
   'direct video URL is another exact match');
+location.href='https://www.instagram.com/stories/'+username+'/'+photoId+'/';
 assert.equal(bootstrap('foreign',photoId,storyAssetKey(photoUrl)),null);
 assert.equal(bootstrap(username,'90000000003',storyAssetKey(photoUrl)),null);
 assert.equal(bootstrap(username,photoId,storyAssetKey(posterUrl)),null,
