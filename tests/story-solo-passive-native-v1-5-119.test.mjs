@@ -25,7 +25,7 @@ const net={storyNativeByUsername:new Map()};
 const cleanUser=x=>String(x||'').replace(/[^A-Za-z0-9._]/g,'');
 const pk=v=>String(v?.pk||v?.id||'').split('_')[0];
 const sr=data=>data?.data?.xdt_api__v1__feed__reels_media||null;
-const capture=new Function('STORY_REEL_NAMES','storyViewerRouteInfo',
+const capture=new Function('STORY_REEL_NAMES','storyActiveRouteInfo',
   'storyReelRoot','state','location','hiId','cleanUser','normalizePk',
   'storyItemAssetKeys','net','isVideo','bestVideo','bestImage','storyAssetKey',
   extract('captureNativeStoryReel')+'\nreturn captureNativeStoryReel;'
@@ -37,7 +37,7 @@ const capture=new Function('STORY_REEL_NAMES','storyViewerRouteInfo',
     try {const u=new URL(String(x||''));return u.hostname.endsWith('cdninstagram.com')?u.pathname:'';}
     catch{return '';}
   });
-const verify=new Function('cleanUser','storyViewerRouteInfo','location','net','state',
+const verify=new Function('cleanUser','storyActiveRouteInfo','location','net','state',
   extract('verifiedNativeStoryForViewer')+'\nreturn verifiedNativeStoryForViewer;'
 )(cleanUser,route,location,net,state);
 const meta={friendly:'PolarisStoriesV3ReelPageStandaloneQuery',
@@ -49,7 +49,7 @@ assert.equal(capture(payload,meta),true,'identical route, owner and native reque
 assert.equal(verify(username)?.userId,ownerId);
 assert.equal(verify('another'),null,'foreign username cannot see native evidence');
 let outgoing=0;
-const fetchWebStoryReel=new Function('storyViewerRouteInfo','verifiedNativeStoryForViewer',
+const fetchWebStoryReel=new Function('storyActiveRouteInfo','verifiedNativeStoryForViewer',
   'location','net','APP','webRelayGql','storyReelsFromPayload','STORY_REEL_ROOT_KEY',
   extract('fetchWebStoryReel',true)+'\nreturn fetchWebStoryReel;'
 )(route,verify,location,net,{STORY_REEL_FALLBACK_DOC:'1'},
@@ -58,7 +58,7 @@ const fetchWebStoryReel=new Function('storyViewerRouteInfo','verifiedNativeStory
 assert.deepEqual((await fetchWebStoryReel(ownerId,false,'SINGLE STORY viewer'))?.[0]?.items,[one]);
 assert.equal(outgoing,0,'SOLO must never replay guessed GraphQL request');
 
-const resolver=new Function('storyViewerRouteInfo','location','storyVisibleAssetKey',
+const resolver=new Function('storyActiveRouteInfo','location','storyVisibleAssetKey',
   'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log',
   'isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
