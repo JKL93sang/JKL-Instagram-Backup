@@ -132,14 +132,14 @@ const fetchStandaloneMediaInfo=async id=>{
 const resolveStoryViewerItem=new Function(
     'storyViewerRouteInfo','location','storyVisibleAssetKey',
     'state','verifiedNativeStoryForViewer','fetchWebStoryReel','hiId',
-    'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage','storyAssetKey',
+    'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
     extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
 )(storyViewerRouteInfo,location,()=>currentlyVisible,
     {username:'b_kkaaa',userId:'45374661889'},
     ()=>({userId:'45374661889'}),
     fetchWebStoryReel,x=>x,x=>String(x?.pk||''),
     storyItemAssetKeys,()=>{},x=>Boolean(x?.video_url),x=>x?.video_url||'',
-    x=>x?.display_url||'',storyAssetKey);
+    x=>x?.display_url||'',storyAssetKey,cleanUser);
 
 calls=[];
 assert.deepEqual(await resolveStoryViewerItem(viewer),story1);
