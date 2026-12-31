@@ -5030,8 +5030,15 @@
                                     }
 
                                     const payloads = nativeGraphQLResponsePayloads(text);
+                                    // Reject the whole native Story response if any
+                                    // Relay JSON-lines fragment reports errors.
+                                    const storyResponseClean = payloads.length > 0 &&
+                                        !payloads.some(data =>
+                                            Array.isArray(data?.errors) &&
+                                            data.errors.length > 0);
                                     if (Number(r.status || 0) === 200 &&
-                                        STORY_REEL_NAMES.has(m.friendly)) {
+                                        STORY_REEL_NAMES.has(m.friendly) &&
+                                        storyResponseClean) {
                                         for (const data of payloads)
                                             captureNativeStoryReel(data, m);
                                     }
@@ -5270,10 +5277,16 @@
                                         }
                                         return;
                                     }
+                                    // Fail closed on any error-bearing native
+                                    // Story fragment, even if another contains data.
+                                    const storyResponseClean = !payloads.some(data =>
+                                        Array.isArray(data?.errors) &&
+                                        data.errors.length > 0);
                                     for (const data of payloads) {
                                         if (!data) continue;
                                     if (Number(this.status || 0) === 200 &&
-                                        STORY_REEL_NAMES.has(meta.friendly))
+                                        STORY_REEL_NAMES.has(meta.friendly) &&
+                                        storyResponseClean)
                                         captureNativeStoryReel(data, meta);
                                     const hasGridConnection =
                                         !!keyedConnection(data, GRID_CONNECTION_KEY);
@@ -17482,9 +17495,19 @@
                     (el.tagName?.toLowerCase()==='video'?1.15:1)};
             })
             .sort((a,b)=>b.score-a.score)
-            .map(x=>storyAssetKey(x.el.currentSrc||x.el.src||
-                x.el.getAttribute?.('src')||''))
-            .find(Boolean) || '';
+            .map(x=>{
+                const el=x.el;
+                const src=el.currentSrc||el.src||
+                    el.getAttribute?.('src')||'';
+                const key=storyAssetKey(src);
+                if(key) return key;
+                // Firefox can render Story video through a blob: URL.
+                // The native CDN poster is useful ONLY as an exact asset
+                // proof; a blob URL alone proves no Story identity.
+                return el.tagName?.toLowerCase()==='video'
+                    ? storyAssetKey(el.poster || el.getAttribute?.('poster') || '')
+                    : '';
+            })[0] || '';
     }
 
     function storyItemAssetKeys(item) {
