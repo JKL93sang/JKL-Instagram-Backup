@@ -11,18 +11,18 @@ function extract(name, async=false) {
 }
 
 const location={origin:'https://www.instagram.com',
-    href:'https://www.instagram.com/stories/b_kkaaa/'};
+    href:'https://www.instagram.com/stories/fixture_story_owner/'};
 const cleanUser=x=>String(x||'').replace(/[^A-Za-z0-9._]/g,'');
 const storyViewerRouteInfo=new Function('location','cleanUser',
     extract('storyViewerRouteInfo')+'\nreturn storyViewerRouteInfo;')(location,cleanUser);
 const viewer=storyViewerRouteInfo(location.href);
 assert.deepEqual(viewer,{
-    kind:'story-viewer',route:'story',username:'b_kkaaa',
-    mediaId:'',shortcode:'',key:'story-viewer:b_kkaaa',
+    kind:'story-viewer',route:'story',username:'fixture_story_owner',
+    mediaId:'',shortcode:'',key:'story-viewer:fixture_story_owner',
 });
 assert.equal(storyViewerRouteInfo('https://www.instagram.com/stories/highlights/17912345/'),null);
-assert.equal(storyViewerRouteInfo('https://www.instagram.com/stories/b_kkaaa/123456789/'),null);
-assert.equal(storyViewerRouteInfo('https://www.instagram.com/b_kkaaa/'),null);
+assert.equal(storyViewerRouteInfo('https://www.instagram.com/stories/fixture_story_owner/123456789/'),null);
+assert.equal(storyViewerRouteInfo('https://www.instagram.com/fixture_story_owner/'),null);
 assert.equal(storyViewerRouteInfo('https://www.instagram.com/stories/unrelated/?x=y')?.username,'unrelated');
 
 const singleDownloadTargetFromUrl=new Function('storyViewerRouteInfo',
@@ -56,7 +56,7 @@ assert.equal(storyFloatingAnchor({...viewer,username:'other'}),null,
 location.href='https://www.instagram.com/stories/highlights/17912345/';
 assert.equal(storyFloatingAnchor(viewer),null,
     'highlight route without story ID must not invent an individual target');
-location.href='https://www.instagram.com/stories/b_kkaaa/';
+location.href='https://www.instagram.com/stories/fixture_story_owner/';
 
 const button={dataset:{},style:{},disabled:false,isConnected:false,
     innerHTML:'<svg/>',parentElement:null,classList:{
@@ -104,7 +104,7 @@ location.href='https://www.instagram.com/stories/highlights/17912345/';
 assert.equal(buttonTarget(button),null,
     'a stale username-only Story button must never become a different click target');
 refresh();assert.equal(overlay,null,'overlay removed after leaving user-only Story');
-location.href='https://www.instagram.com/stories/b_kkaaa/';
+location.href='https://www.instagram.com/stories/fixture_story_owner/';
 
 // Exercise real production resolver logic, not a copied algorithm.
 const storyAssetKey=new Function(extract('storyAssetKey')+'\nreturn storyAssetKey;')();
@@ -116,12 +116,12 @@ const storyItemAssetKeys=new Function('storyAssetKey','bestVideo','bestImage',
 assert.equal(storyItemAssetKeys({display_url:'https://scontent.cdninstagram.com/a/abc.jpg?st=next'})
     .has('/a/abc.jpg'),true);
 
-const id1='4029055053167733140';
+const id1='100000000000000002';
 const id2='4029055053167733141';
 const story1={pk:id1,display_url:'https://scontent.cdninstagram.com/a/first.jpg'};
 const story2={pk:id2,display_url:'https://scontent.cdninstagram.com/a/second.jpg'};
-let itemList=[story1], calls=[],currentlyVisible='';
-let currentAccount='b_kkaaa';
+let itemList=[story1], calls=[],currentlyVisible='/a/first.jpg';
+let currentAccount='fixture_story_owner';
 const fetchWebStoryReel=async userId=>{
     calls.push(['reel',userId]);
     return [{id:userId,items:itemList}];
@@ -130,36 +130,37 @@ const fetchStandaloneMediaInfo=async id=>{
     calls.push(['media',id]);return {pk:id};
 };
 const resolveStoryViewerItem=new Function(
-    'storyViewerRouteInfo','location','storyVisibleAssetKey',
-    'state','fetchProfilePageMetadata','fetchWebStoryReel','hiId',
-    'normalizePk','storyItemAssetKeys','log','fetchStandaloneMediaInfo',
+    'storyActiveRouteInfo','location','storyVisibleAssetKey',
+    'state','verifiedNativeStoryForViewer','fetchWebStoryReel','hiId',
+    'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage','storyAssetKey','cleanUser',
     extract('resolveStoryViewerItem',true)+'\nreturn resolveStoryViewerItem;'
 )(storyViewerRouteInfo,location,()=>currentlyVisible,
-    {username:'b_kkaaa',userId:'45374661889'},
-    async()=>{throw Error('should use known verified account')},
+    {username:'fixture_story_owner',userId:'100000000000000001'},
+    ()=>({userId:'100000000000000001'}),
     fetchWebStoryReel,x=>x,x=>String(x?.pk||''),
-    storyItemAssetKeys,()=>{},fetchStandaloneMediaInfo);
+    storyItemAssetKeys,()=>{},x=>Boolean(x?.video_url),x=>x?.video_url||'',
+    x=>x?.display_url||'',storyAssetKey,cleanUser);
 
 calls=[];
-assert.deepEqual(await resolveStoryViewerItem(viewer),{pk:id1});
-assert.deepEqual(calls,[['reel','45374661889'],['media',id1]],
+assert.deepEqual(await resolveStoryViewerItem(viewer),story1);
+assert.deepEqual(calls,[['reel','100000000000000001']],
     'one server-authenticated item selected only on click');
 itemList=[story1,story2];currentlyVisible='';
 calls=[];
-await assert.rejects(resolveStoryViewerItem(viewer),/ambigu/);
-assert.deepEqual(calls,[['reel','45374661889']],
+await assert.rejects(resolveStoryViewerItem(viewer),/non prouvée/);
+assert.deepEqual(calls,[['reel','100000000000000001']],
     'ambiguous multi-Story viewer must NEVER call a media download');
 currentlyVisible='/a/second.jpg';calls=[];
-assert.deepEqual(await resolveStoryViewerItem(viewer),{pk:id2});
-assert.deepEqual(calls,[['reel','45374661889'],['media',id2]],
+assert.deepEqual(await resolveStoryViewerItem(viewer),story2);
+assert.deepEqual(calls,[['reel','100000000000000001']],
     'multi-Story selection uses exact matching visible asset');
 currentlyVisible='/a/unrelated.jpg';calls=[];
-await assert.rejects(resolveStoryViewerItem(viewer),/ambigu/);
-assert.deepEqual(calls,[['reel','45374661889']]);
+await assert.rejects(resolveStoryViewerItem(viewer),/non prouvée/);
+assert.deepEqual(calls,[['reel','100000000000000001']]);
 location.href='https://www.instagram.com/stories/other/';
 calls=[];await assert.rejects(resolveStoryViewerItem(viewer),/ne correspond/);
 assert.equal(calls.length,0,'wrong-account route must not start API requests');
-location.href='https://www.instagram.com/stories/b_kkaaa/';
+location.href='https://www.instagram.com/stories/fixture_story_owner/';
 
 assert.ok(src.includes("!/^\\d+$/.test(id) && resolved.kind!=='story-viewer'"),
     'download guard must distinguish account-only Story from a numeric root');
@@ -202,5 +203,5 @@ assert.equal(finalStatuses.at(-1)?.[1],'ok');
 
 assert.match(src,/resolveStoryViewerItem\(resolved\)/,
     'button click must resolve the viewer before invoking normal media-info downloader');
-assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.109');
-console.log('v1.5.109: actual username-only Firefox URL, overlay, single/multiple Story click-time verification and safe refusal — PASS');
+assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.119');
+console.log('v1.5.119: actual username-only Firefox URL, overlay, single/multiple Story click-time verification and safe refusal — PASS');

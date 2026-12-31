@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         JKL Instagram Backup
 // @namespace    https://jkl.local/
-// @version      1.5.109
-// @description  Stable v1.5.109: Firefox-verified Story SOLO, authenticated media identity, safe partial archive.
+// @version      1.5.119
+// @description  v1.5.119: native-only Story and Highlights; offline-qualified, live unverified, strict INCOMPLETE.
 // @author       JKL
 // @homepageURL  https://github.com/JKL93sang/JKL-Instagram-Backup
 // @supportURL   https://github.com/JKL93sang/JKL-Instagram-Backup/issues
@@ -31,7 +31,7 @@
     'use strict';
 
     const APP = Object.freeze({
-        NAME: 'JKL Instagram Backup', VERSION: '1.5.109', TZ: 'Europe/Paris',
+        NAME: 'JKL Instagram Backup', VERSION: '1.5.119', TZ: 'Europe/Paris',
         DB: 'JKL_IG_BACKUP_DB_V1', SETTINGS: 'JKL_IG_BACKUP_SETTINGS_V1',
         APP_ID: '936619743392459', ASBD_ID: '359341',
         SCROLL_MIN: 3000, SCROLL_MAX: 5500, PROFILE_SCROLL_MIN: 450, PROFILE_SCROLL_MAX: 3200, PROFILE_SCROLL_POLL: 160, PROFILE_MAX_SCROLLS: 200, PROFILE_BOOTSTRAP_MAX_AGE_MS: 20000, REEL_MAX_SCROLLS: 5000, TAGGED_MAX_PAGES: 5000, TAGGED_HYDRATION_LIMIT: 16,
@@ -204,6 +204,9 @@
         // Read-only PROFILE provenance snapshots; never grant coverage.
         profileMainGridRootIds: new Set(),
         profileDomObservedRootIds: new Set(),
+        // Verified roots actually seen on the independent REELS DOM tab.
+        // Diagnostic only, never evidence of an exhaustive server end.
+        reelsTabObservedRootIds: new Set(),
         verifiedProfileDomApiRootIds: new Set(), // strict same-owner POST media-info, never DOM alone
         rootCatalog: new Map(),
         highlightCatalog: new Map(), // Instagram reel ID -> stable archive folder
@@ -219,6 +222,10 @@
         // response may be saved individually even when PROFILE pagination
         // has not reached a proven server end. Never a full-grid proof.
         verifiedPassiveProfilePostRootIds: new Set(),
+        // Independently observed native + hydrated carousel CHILD identities.
+        // Authorizes exact files in ACCESSIBLE PARTIAL only; never a sixth
+        // undisclosed child or global grid COMPLETE.
+        verifiedNativeAccessibleCarouselMediaIds: new Set(),
         partialDownloadGrants: { subscriber: null, accessible: null },
 
         roots: {
@@ -342,8 +349,13 @@
         highlightTrayEndpoint: '',
         highlightTrayData: null,
         highlightTrayUserId: '',
+        highlightTraySeenAt: 0,
 
         storyReelDoc: '',
+        // Browser-native Story data: transient, target-bound; never persisted.
+        storyNativeByUsername: new Map(),
+        // Bounded first-party Highlight reel evidence; no synthetic relay.
+        storyNativeHighlightById: new Map(),
     };
 
     let ui = {};
@@ -1274,6 +1286,7 @@
         state.verifiedSubscriberRootIds.clear();
         state.verifiedPassiveReelRootIds.clear();
         state.verifiedPassiveProfilePostRootIds?.clear?.();
+        state.verifiedNativeAccessibleCarouselMediaIds?.clear?.();
         state.verifiedProfileDomApiRootIds?.clear?.();
         state.highlightCatalog.clear();
         state.highlightRenameNotices.clear();
@@ -4227,6 +4240,184 @@
             null
         );
     }
+    // Cache only successful Instagram-first-party Story data seen in the
+    // normal viewer. No script-created request or GraphQL replay is involved.
+    // Instagram may rename its first-party persisted GraphQL operation.
+    // The *request* must explicitly target exactly one numeric owner or
+    // Highlight reel; the *response* must separately prove the exact
+    // Story root, reel and each child. Friendly name is diagnostic only.
+    function nativeStoryRequestCandidate(meta) {
+        const ids=meta?.variables?.reel_ids_arr;
+        if (!Array.isArray(ids) || ids.length!==1) return false;
+        const id=String(ids[0]||'');
+        return /^\d+$/.test(id) || /^highlight:\d+$/.test(id);
+    }
+
+    function captureNativeStoryReel(data, meta) {
+        const requested = meta?.variables?.reel_ids_arr;
+        if (!nativeStoryRequestCandidate(meta) ||
+            !/^\d+$/.test(String(requested[0] || '')) ||
+            !data || typeof data !== 'object' ||
+            (Array.isArray(data.errors) && data.errors.length) ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired) {
+            return false;
+        }
+        const route = storyActiveRouteInfo(location.href);
+        const userId = String(requested[0]);
+        // A first-party Story preload on the exact current PROFILE also
+        // belongs to the scan, but only with the separately resolved
+        // authenticated account ID. Never accept another user's tray.
+        const profile = cleanUser(currentProfile()).toLowerCase();
+        const expectedName = route?.username?.toLowerCase() ||
+            (profile && profile===cleanUser(state.username).toLowerCase() &&
+                String(state.userId||'')===userId ? profile : '');
+        const reels = storyReelRoot(data)?.reels_media;
+        if (!expectedName || !Array.isArray(reels) || reels.length !== 1)
+            return false;
+        const reel = reels[0];
+        const actualReelId = hiId(reel?.id);
+        // Instagram uses both reel.user and reel.owner representations.
+        // Never accept two contradictory owners, or a foreign child.
+        const owners = [reel?.user, reel?.owner]
+            .filter(x => x && typeof x === 'object');
+        const ownerIds = owners.map(x =>
+            String(x?.pk || x?.id || '').split('_')[0]).filter(Boolean);
+        const usernames = owners.map(x =>
+            cleanUser(x?.username || '').toLowerCase()).filter(Boolean);
+        const username = usernames[0] || '';
+        if (actualReelId !== userId ||
+            ownerIds.some(id => id !== userId) ||
+            !username ||
+            usernames.some(name => name !== username) ||
+            expectedName !== username ||
+            !Array.isArray(reel?.items) || reel.items.length < 1 ||
+            reel.items.length > 200 ||
+            reel.items.some(item =>
+                [item?.user, item?.owner].filter(Boolean).some(owner => {
+                    const id = String(owner?.pk || owner?.id || '').split('_')[0];
+                    const name = cleanUser(owner?.username || '').toLowerCase();
+                    return (id && id !== userId) ||
+                        (name && name !== username);
+                }))) return false;
+        const ids = reel.items.map(normalizePk).map(String);
+        if (ids.some(x => !/^\d+$/.test(x)) ||
+            new Set(ids).size !== ids.length ||
+            reel.items.some(x => {
+                const exactUrl = isVideo(x) ? bestVideo(x) : bestImage(x, false);
+                return !exactUrl || !storyAssetKey(exactUrl) ||
+                    !storyItemAssetKeys(x).size;
+            })) return false;
+        const key = username.toLowerCase();
+        net.storyNativeByUsername.set(key, {
+            username:key, userId, reels:[reel], capturedAt:Date.now(),
+        });
+        if (net.storyNativeByUsername.size > 4)
+            net.storyNativeByUsername.delete(
+                net.storyNativeByUsername.keys().next().value);
+        return true;
+    }
+
+    function verifiedNativeStoryForViewer(username) {
+        const key = cleanUser(username).toLowerCase();
+        const route = storyActiveRouteInfo(location.href);
+        const captured = net.storyNativeByUsername.get(key);
+        if (!key || !route || route.username.toLowerCase() !== key ||
+            !captured || captured.username !== key ||
+            !/^\d+$/.test(String(captured.userId || '')) ||
+            !Number.isFinite(captured.capturedAt) ||
+            Date.now() - captured.capturedAt < 0 ||
+            Date.now() - captured.capturedAt > 120000 ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired)
+            return null;
+        return captured;
+    }
+
+    // First-party Highlight detail observed by the browser only. The
+    // requested highlight, returned reel, and verified profile owner must
+    // all match. Never derive a highlight from a numeric count or title.
+    function captureNativeHighlightReel(data, meta) {
+        const requested = meta?.variables?.reel_ids_arr;
+        if (!nativeStoryRequestCandidate(meta) ||
+            !/^highlight:\d+$/.test(String(requested[0] || '')) ||
+            !data || typeof data !== 'object' ||
+            (Array.isArray(data.errors) && data.errors.length) ||
+            !/^\d+$/.test(String(state.userId || '')) ||
+            !cleanUser(state.username) ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired)
+            return false;
+        const id=hiId(String(requested[0]));
+        const reels=storyReelRoot(data)?.reels_media;
+        if (!Array.isArray(reels) || reels.length !== 1) return false;
+        const reel=reels[0];
+        if (hiId(reel?.id) !== id ||
+            !Array.isArray(reel?.items) || reel.items.length < 1 ||
+            reel.items.length > 200) return false;
+        const owners=[reel?.user,reel?.owner].filter(x=>x && typeof x==='object');
+        const ownerIds=owners.map(x=>
+            String(x?.pk||x?.id||'').split('_')[0]).filter(Boolean);
+        const usernames=owners.map(x=>
+            cleanUser(x?.username||'').toLowerCase()).filter(Boolean);
+        const user=cleanUser(state.username).toLowerCase();
+        if (!owners.length || !ownerIds.length || !usernames.length ||
+            ownerIds.some(uid=>uid!==String(state.userId)) ||
+            usernames.some(name=>name!==user)) return false;
+        const ids=reel.items.map(normalizePk);
+        if (ids.some(pk=>!/^\d+$/.test(pk)) ||
+            new Set(ids).size!==ids.length ||
+            reel.items.some(item=>{
+                const url=isVideo(item)?bestVideo(item):bestImage(item,false);
+                if (!url || !storyAssetKey(url)) return true;
+                return [item?.user,item?.owner].filter(Boolean).some(owner=>{
+                    const uid=String(owner?.pk||owner?.id||'').split('_')[0];
+                    const name=cleanUser(owner?.username||'').toLowerCase();
+                    return (uid && uid!==String(state.userId)) ||
+                        (name && name!==user);
+                });
+            })) return false;
+        net.storyNativeHighlightById.set(id,{
+            id, userId:String(state.userId),username:user,
+            reels:[reel], capturedAt:Date.now(),
+        });
+        if (net.storyNativeHighlightById.size>20)
+            net.storyNativeHighlightById.delete(
+                net.storyNativeHighlightById.keys().next().value);
+        return true;
+    }
+
+    function verifiedNativeStoryForScan(reelId,isHighlight) {
+        const key=String(reelId||'');
+        const id=isHighlight ? hiId(key) : key;
+        const user=cleanUser(state.username).toLowerCase();
+        const rec=isHighlight
+            ? net.storyNativeHighlightById.get(id)
+            : net.storyNativeByUsername.get(user);
+        if (!/^\d+$/.test(id) || !/^\d+$/.test(String(state.userId||'')) ||
+            !user || !rec || rec.userId!==String(state.userId) ||
+            rec.username!==user || !Number.isFinite(rec.capturedAt) ||
+            Date.now()-rec.capturedAt<0 || Date.now()-rec.capturedAt>120000 ||
+            state.apiUnhealthy || state.rateLimited || state.feedbackRequired ||
+            (isHighlight ? rec.id!==id : id!==String(state.userId)))
+            return null;
+        return rec.reels;
+    }
+
+    // A newer browser-native response supersedes old evidence for exactly
+    // the same requested reel. Its failure must not leave the old cached
+    // media eligible for a later click or bulk scan.
+    function invalidateNativeStoryRequestedReel(meta) {
+        if (!nativeStoryRequestCandidate(meta)) return;
+        const ids=meta?.variables?.reel_ids_arr;
+        if (!Array.isArray(ids) || ids.length!==1) return;
+        const id=String(ids[0]||'');
+        if (/^highlight:\d+$/.test(id)) {
+            net.storyNativeHighlightById.delete(hiId(id));
+        } else if (/^\d+$/.test(id)) {
+            for (const [user,record] of net.storyNativeByUsername) {
+                if (record?.userId===id) net.storyNativeByUsername.delete(user);
+            }
+        }
+    }
+
     function parseReq(
         url,
         method,
@@ -4450,6 +4641,36 @@
             .split('_')[0];
     }
 
+    // GraphQL field errors do not always invalidate the timeline payload.
+    // Accept an error-bearing page only with exact connection, all IDs
+    // matching their shortcodes, valid page_info and a target-scoped request.
+    function nativeProfilePageAdmissibility(data) {
+        const errors = Array.isArray(data?.errors) ? data.errors.length : 0;
+        if (!errors) return {allowed:true,errors:0,reason:'clean'};
+        const c = keyedConnection(data,GRID_CONNECTION_KEY);
+        if (!c || !Array.isArray(c.edges) || !c.edges.length ||
+            typeof c.page_info?.has_next_page !== 'boolean') {
+            return {allowed:false,errors,reason:'missing_strict_page'};
+        }
+        if (c.page_info.has_next_page === true &&
+            (typeof c.page_info.end_cursor !== 'string' ||
+                !c.page_info.end_cursor)) {
+            return {allowed:false,errors,reason:'cursor_absent'};
+        }
+        const seen = new Set();
+        for (const e of c.edges) {
+            const n = edgeNode(e);
+            const id = normalizePk(n);
+            const code = canonicalShortcode(n?.code || n?.shortcode || '');
+            if (!/^\d+$/.test(id) || !code ||
+                shortcodeId(code) !== id || seen.has(id)) {
+                return {allowed:false,errors,reason:'root_identity_invalid'};
+            }
+            seen.add(id);
+        }
+        return {allowed:true,errors,reason:'verified_partial_page'};
+    }
+
     function captureGrid(
         data,
         meta
@@ -4475,10 +4696,13 @@
         }
 
         const c = gridConn(data);
-        if (
-            !c ||
-            (Array.isArray(data?.errors) && data.errors.length)
-        ) return;
+        const pageEvidence = nativeProfilePageAdmissibility(data);
+        if (!c || !pageEvidence.allowed) return;
+        if (pageEvidence.errors) {
+            log('PROFILE native GraphQL partial errors=' + pageEvidence.errors +
+                ', validated_roots=' + c.edges.length +
+                '; per-media hydration is still mandatory.', 'warn');
+        }
 
         const variables = meta?.variables || {};
         const isRoot =
@@ -4710,6 +4934,28 @@
         }
     }
 
+    // Handle single JSON and newline-delimited browser-native Relay
+    // documents. Never evaluate JavaScript or invent missing data.
+    function nativeGraphQLResponsePayloads(raw) {
+        if (typeof raw !== 'string') return [];
+        const clean = t => String(t || '').trim().replace(/^for \(;;\);\s*/,'');
+        const parse = t => { try { return JSON.parse(clean(t)); } catch { return null; } };
+        const one = parse(raw);
+        if (one && typeof one === 'object') {
+            return Array.isArray(one) ? one.filter(Boolean) : [one];
+        }
+        const chunks = raw.split(/\r?\n(?=\s*(?:\{|\[|for \(;;\);))/);
+        if (chunks.length < 2 || chunks.length > 32) return [];
+        const result = [];
+        for (const chunk of chunks) {
+            const v = parse(chunk);
+            if (!v || typeof v !== 'object') return [];
+            if (Array.isArray(v)) result.push(...v.filter(Boolean));
+            else result.push(v);
+        }
+        return result;
+    }
+
     function installHooks() {
         try {
             net.nativeFetch =
@@ -4860,7 +5106,10 @@
                                 GRID_NAMES.has(m.friendly) ||
                                 REEL_NAMES.has(m.friendly);
 
-                            if (!knownProfileQuery && !currentProfile()) {
+                            if (!knownProfileQuery &&
+                                !currentProfile() &&
+                                !nativeStoryRequestCandidate(m) &&
+                                !HIGHLIGHT_TRAY_NAMES.has(m.friendly)) {
                                 return;
                             }
 
@@ -4889,27 +5138,47 @@
                                         return null;
                                     }
 
-                                    try {
-                                        return JSON.parse(text);
-                                    }
-                                    catch {
-                                        if (
-                                            Number(r.status || 0) === 200 &&
-                                            knownProfileQuery
-                                        ) {
-                                            apiUnhealthyError(
-                                                `Native ${m.friendly}: Instagram returned HTTP 200 non-JSON.`
-                                            );
+                                    const payloads = nativeGraphQLResponsePayloads(text);
+                                    if (nativeStoryRequestCandidate(m))
+                                        invalidateNativeStoryRequestedReel(m);
+                                    // Reject the whole native Story response if any
+                                    // Relay JSON-lines fragment reports errors.
+                                    const storyResponseClean = payloads.length > 0 &&
+                                        !payloads.some(data =>
+                                            Array.isArray(data?.errors) &&
+                                            data.errors.length > 0);
+                                    if (Number(r.status || 0) === 200 &&
+                                        nativeStoryRequestCandidate(m) &&
+                                        storyResponseClean) {
+                                        for (const data of payloads) {
+                                            captureNativeStoryReel(data, m);
+                                            captureNativeHighlightReel(data, m);
                                         }
-
-                                        return null;
                                     }
+                                    if (!payloads.length &&
+                                        Number(r.status || 0) === 200 &&
+                                        knownProfileQuery) {
+                                        apiUnhealthyError(
+                                            `Native ${m.friendly}: Instagram returned HTTP 200 non-JSON.`
+                                        );
+                                    }
+                                    return payloads;
                                 })
                                 .then(
-                                    data => {
-                                        if (!data) {
-                                            return;
-                                        }
+                                    payloads => {
+                                        // This is a separate Promise callback:
+                                        // recompute error-free bundle status here.
+                                        // Referencing the prior callback's local
+                                        // storyResponseClean silently threw and
+                                        // disabled ALL fetch-based tray capture.
+                                        const trayResponseClean =
+                                            Array.isArray(payloads) &&
+                                            payloads.length > 0 &&
+                                            !payloads.some(data =>
+                                                Array.isArray(data?.errors) &&
+                                                data.errors.length > 0);
+                                        for (const data of payloads || []) {
+                                            if (!data) continue;
 
                                         const hasGridConnection =
                                             !!keyedConnection(data, GRID_CONNECTION_KEY);
@@ -4924,13 +5193,17 @@
 
                                         if (
                                             HIGHLIGHT_TRAY_NAMES.has(m.friendly) &&
-                                            hasHighlightTray &&
                                             targetsProfile
                                         ) {
-                                            net.highlightTrayData =
-                                                data;
-                                            net.highlightTrayUserId =
-                                                String(state.userId || '');
+                                            if (hasHighlightTray && trayResponseClean) {
+                                                net.highlightTrayData = data;
+                                                net.highlightTrayUserId =
+                                                    String(state.userId || '');
+                                                net.highlightTraySeenAt = Date.now();
+                                            } else {
+                                                net.highlightTrayData = null;
+                                                net.highlightTraySeenAt = 0;
+                                            }
                                         }
 
                                         if (hasTaggedConnection) {
@@ -4949,6 +5222,7 @@
                                             (hasReelConnection && targetsProfile)
                                         ) {
                                             captureReels(data, m);
+                                        }
                                         }
                                     }
                                 )
@@ -5084,6 +5358,7 @@
                             GRID_NAMES.has(meta.friendly) ||
                             REEL_NAMES.has(meta.friendly) ||
                             HIGHLIGHT_TRAY_NAMES.has(meta.friendly) ||
+                            nativeStoryRequestCandidate(meta) ||
                             currentProfile()
                         )
                     ) {
@@ -5116,33 +5391,35 @@
                                         return;
                                     }
 
-                                    let data;
-
-                                    if (typeof raw === 'string') {
-                                        try {
-                                            data = JSON.parse(raw);
+                                    const payloads = typeof raw === 'string'
+                                        ? nativeGraphQLResponsePayloads(raw) : [raw];
+                                    if (nativeStoryRequestCandidate(meta))
+                                        invalidateNativeStoryRequestedReel(meta);
+                                    if (!payloads.length) {
+                                        const knownProfileQuery =
+                                            GRID_NAMES.has(meta.friendly) ||
+                                            REEL_NAMES.has(meta.friendly);
+                                        if (Number(this.status || 0) === 200 &&
+                                            knownProfileQuery) {
+                                            apiUnhealthyError(
+                                                `Native ${meta.friendly}: Instagram returned HTTP 200 non-JSON.`
+                                            );
                                         }
-                                        catch {
-                                            const knownProfileQuery =
-                                                GRID_NAMES.has(meta.friendly) ||
-                                                REEL_NAMES.has(meta.friendly);
-
-                                            if (
-                                                Number(this.status || 0) === 200 &&
-                                                knownProfileQuery
-                                            ) {
-                                                apiUnhealthyError(
-                                                    `Native ${meta.friendly}: Instagram returned HTTP 200 non-JSON.`
-                                                );
-                                            }
-
-                                            return;
-                                        }
+                                        return;
                                     }
-                                    else {
-                                        data = raw;
+                                    // Fail closed on any error-bearing native
+                                    // Story fragment, even if another contains data.
+                                    const storyResponseClean = !payloads.some(data =>
+                                        Array.isArray(data?.errors) &&
+                                        data.errors.length > 0);
+                                    for (const data of payloads) {
+                                        if (!data) continue;
+                                    if (Number(this.status || 0) === 200 &&
+                                        nativeStoryRequestCandidate(meta) &&
+                                        storyResponseClean) {
+                                        captureNativeStoryReel(data, meta);
+                                        captureNativeHighlightReel(data, meta);
                                     }
-
                                     const hasGridConnection =
                                         !!keyedConnection(data, GRID_CONNECTION_KEY);
                                     const hasReelConnection =
@@ -5156,13 +5433,17 @@
 
                                     if (
                                         HIGHLIGHT_TRAY_NAMES.has(meta.friendly) &&
-                                        hasHighlightTray &&
                                         targetsProfile
                                     ) {
-                                        net.highlightTrayData =
-                                            data;
-                                        net.highlightTrayUserId =
-                                            String(state.userId || '');
+                                        if (hasHighlightTray && storyResponseClean) {
+                                            net.highlightTrayData = data;
+                                            net.highlightTrayUserId =
+                                                String(state.userId || '');
+                                            net.highlightTraySeenAt = Date.now();
+                                        } else {
+                                            net.highlightTrayData = null;
+                                            net.highlightTraySeenAt = 0;
+                                        }
                                     }
 
                                     if (hasTaggedConnection) {
@@ -5181,6 +5462,7 @@
                                         (hasReelConnection && targetsProfile)
                                     ) {
                                         captureReels(data, meta);
+                                    }
                                     }
                                 }
 
@@ -6851,6 +7133,18 @@
                     <span>TAGGED files</span>
                     <b>${files.TAGGED}</b>
                 </div>
+                <div class="diag-row">
+                    <span>TAGGED count hints</span>
+                    <b class="${state.taggedCountHintMismatches?.length ? 'warn' : ''}">${state.taggedCountHintMismatches?.length || 0}</b>
+                </div>
+                <div class="diag-row">
+                    <span>TAGGED rejected hints</span>
+                    <b class="${state.taggedCountHintFailures?.length ? 'warn' : ''}">${state.taggedCountHintFailures?.length || 0}</b>
+                </div>
+                <div class="diag-row">
+                    <span>TAGGED legacy POST paths</span>
+                    <b>${state.taggedHistoricalPostRestored || 0}</b>
+                </div>
 
                 <div class="diag-row">
                     <span>HIGHLIGHT files</span>
@@ -7292,7 +7586,13 @@
 
                 if (!id) {
                     failed++;
-
+                    if (sourceHint === 'PROFILE_GRID_DOM') {
+                        state.profileDomHydrationFailures.push({
+                            rootId:null,
+                            shortcode:canonicalShortcode(info?.shortcode),
+                            reason:'invalid_shortcode',httpStatus:null,
+                        });
+                    }
                     log(
                         `${sourceHint} hydrate failed for ` +
                         `${info.shortcode}: invalid shortcode`,
@@ -7316,10 +7616,15 @@
                         // visible links into the OWNED scan. Media-info must
                         // corroborate the exact profile and parent shortcode.
                         if (strictDom && !domApiProven) {
-                            throw new Error(
-                                'PROFILE DOM permalink not confirmed by same-owner, same-ID complete media-info (' +
-                                profileDomMediaInfoFailureCode(info,item,state.userId) + ')'
+                            const failureCode=profileDomMediaInfoFailureCode(
+                                info,item,state.userId
                             );
+                            const reason=new Error(
+                                'PROFILE DOM permalink not confirmed by same-owner, same-ID complete media-info (' +
+                                failureCode + ')'
+                            );
+                            reason.profileDomFailureCode=failureCode;
+                            throw reason;
                         }
 
                         const forced =
@@ -7374,7 +7679,25 @@
                         }
 
                         failed++;
-
+                        if (sourceHint === 'PROFILE_GRID_DOM') {
+                            const http=Number(e?.status || 0);
+                            const statusCode=Number.isSafeInteger(http) &&
+                                http >= 400 && http <= 599 ? http : null;
+                            const detailedCode=String(
+                                e?.profileDomFailureCode || ''
+                            );
+                            const safeCode=/^[a-z][a-z0-9_]{0,60}$/.test(
+                                detailedCode
+                            ) ? detailedCode : '';
+                            const reason=safeCode ||
+                                (statusCode ? 'http_error'
+                                    : 'media_info_unavailable');
+                            state.profileDomHydrationFailures.push({
+                                rootId:id,
+                                shortcode:canonicalShortcode(info?.shortcode),
+                                reason,httpStatus:statusCode,
+                            });
+                        }
                         log(
                             `${sourceHint} hydrate failed for ` +
                             `${info.shortcode}: ${e.message}`,
@@ -8757,6 +9080,57 @@
         };
     }
 
+    // If the browser has ALREADY seen both the genuine native first page
+    // and the genuine terminal continuation, a contradictory global media
+    // counter is not a reason to replay the entire timeline again.
+    // Read-only proof; deliberately leaves PROFILE INCOMPLETE on that gap.
+    function profileNativeTerminalCounterGapProof(requirement) {
+        const reasons = Array.isArray(requirement?.reasons)
+            ? requirement.reasons : [];
+        if (requirement?.required !== true ||
+            reasons.length !== 1 || reasons[0] !== 'native_below_ig_counter') {
+            return {verified:false,reason:'not_isolated_counter_gap'};
+        }
+        const key = String(state.username || '').toLowerCase();
+        const uid = String(state.userId || '');
+        const owner = String(state.profileInfo?.pk ||
+            state.profileInfo?.id || '').split('_')[0];
+        const expected = Number(state.expected);
+        const roots = net.gridByUser?.get(key);
+        const page = net.gridPageInfo?.get(key);
+        const audit = net.gridNativeAuditByUser?.get(key);
+        const first = net.gridNativeInitialByUser?.get(key);
+        const cont = net.gridNativeContinuationByUser?.get(key);
+        const session = state.nativeProfileEvidenceSession;
+        const capturedAt = net.gridCaptureSeenAtByUser?.get(key);
+        const earliest = session?.acceptedCapturedAt == null
+            ? Number(session?.acceptedAt) : Number(session.acceptedCapturedAt);
+        const validRequest = request => !!request &&
+            requestTargetsCurrentProfile({variables:request.variables}) &&
+            /^\d+$/.test(String(request.docId || ''));
+        const validTime = Number.isFinite(capturedAt) &&
+            Number.isFinite(earliest) && capturedAt >= earliest &&
+            capturedAt <= Date.now();
+        const idsVerified = roots instanceof Map && roots.size > 0 &&
+            [...roots.keys()].every(id => /^\d+$/.test(String(id)) &&
+                (state.roots.POST.has(id) || state.roots.REEL.has(id)));
+        const verified = /^\d+$/.test(uid) && owner === uid &&
+            !!session && session.key === key && session.userId === uid &&
+            validTime && validRequest(first) && validRequest(cont) &&
+            audit?.initial >= 1 && audit?.continuation >= 1 &&
+            audit?.lastHasNext === 'false' &&
+            page?.has_next_page === false &&
+            idsVerified &&
+            Number.isSafeInteger(expected) && expected > roots.size;
+        return {
+            verified,
+            reason:verified ? 'native_end_counter_gap' :
+                'missing_target_scoped_terminal_contract',
+            observed:roots instanceof Map ? roots.size : 0,
+            expected:Number.isSafeInteger(expected) ? expected : null,
+        };
+    }
+
     function currentProfileGridProgress() {
         const map =
             net.gridByUser.get(
@@ -9319,6 +9693,18 @@
             pages, edges:totalEdges, recovered, endReason, docId,
         };
     }
+    // Step through the rendered PROFILE grid instead of jumping over
+    // virtualized/intermediate DOM items. No Instagram request is generated
+    // by this helper; browser-native lazy loading remains authoritative.
+    function profileScrollTarget(currentY, documentHeight, viewportHeight) {
+        const current = Math.max(0, Number(currentY) || 0);
+        const height = Math.max(0, Number(documentHeight) || 0);
+        const viewport = Math.max(1, Number(viewportHeight) || 1);
+        const bottom = Math.max(0, height - viewport);
+        const stride = Math.max(1, Math.floor(viewport * 0.8));
+        return Math.min(bottom, current + stride);
+    }
+
     async function scanMainGrid() {
         log(
             'Scanning native main PROFILE grid (mixed POST + REEL)…'
@@ -9498,19 +9884,24 @@
 
                 const progressBaseline =
                     currentProfileGridProgress();
-
-                window.scrollTo({
-                    top:
-                        document.body
-                            .scrollHeight,
-
-                    behavior:
-                        'auto',
-                });
-
-                await waitForProfileGridProgress(
-                    progressBaseline
+                const documentHeight = progressBaseline.height;
+                const viewport = window.innerHeight;
+                const bottom = Math.max(0, documentHeight - viewport);
+                const nextY = profileScrollTarget(
+                    window.scrollY, documentHeight, viewport
                 );
+
+                window.scrollTo({top:nextY, behavior:'auto'});
+
+                // Mid-grid moves should not spend the full server-wait
+                // window on unchanged page height. At the actual bottom,
+                // retain the existing network/height wait and safety cap.
+                if (nextY < bottom - 20) {
+                    await sleep(APP.PROFILE_SCROLL_MIN);
+                }
+                else {
+                    await waitForProfileGridProgress(progressBaseline);
+                }
             }
 
             const map =
@@ -9585,7 +9976,22 @@
                     'warn'
                 );
 
-                if (profilePublicGapAvoidsSyntheticRelay()) {
+                const nativeTerminalGap =
+                    profileNativeTerminalCounterGapProof(completionRequirement);
+                if (nativeTerminalGap.verified) {
+                    // Instagram already ended its authentic native PROFILE.
+                    // A script-generated first-page replay cannot prove an
+                    // extra root from a stale/contradictory counter, and has
+                    // been shown to trigger server_execution on this account.
+                    navigationEnded = false;
+                    log('PROFILE native terminal pagination verified: ' +
+                        nativeTerminalGap.observed + ' distinct parents; ' +
+                        'authenticated counter=' + nativeTerminalGap.expected +
+                        '. Skipping synthetic Relay replay; preserving ' +
+                        'counter gap, continuing REELS and media hydration. ' +
+                        'PROFILE stays INCOMPLETE.', 'warn');
+                }
+                else if (profilePublicGapAvoidsSyntheticRelay()) {
                     // Both 1.5.91 and 1.5.92 received server_execution
                     // on the first reconstructed PROFILE continuation.
                     // Never turn 34/34 observed roots into a fabricated
@@ -10120,6 +10526,12 @@
                 );
             }
 
+            // Store only independently visible AND resolved REEL roots.
+            // Untouched TAGGED/old receipts must not enter this set.
+            state.reelsTabObservedRootIds = new Set(
+                [...seenDom.keys()].filter(id => state.roots.REEL.has(id))
+            );
+
             const nativeRoots =
                 state.roots.REEL.size;
 
@@ -10441,11 +10853,169 @@
         return completed;
     }
 
+
+    // A metadata count alone cannot identify an invisible fourth slide.
+    // Reconcile only TWO authenticated, same-root, explicitly enumerated
+    // versions of the same TAGGED carousel. Never fabricate a child ID.
+    function taggedAccessibleCarouselProof(listing, detailed) {
+        const fail = reason => ({ok:false, reason});
+        const a = listing?.media && typeof listing.media === 'object'
+            ? listing.media : listing;
+        const b = detailed?.media && typeof detailed.media === 'object'
+            ? detailed.media : detailed;
+        const parent = normalizePk(a);
+        if (!/^\d+$/.test(parent) || normalizePk(b) !== parent) {
+            return fail('parent_identity_mismatch');
+        }
+        const carousel = x => Number(x?.media_type) === 8 ||
+            x?.__typename === 'GraphSidecar' ||
+            ['carousel','carousel_container'].includes(String(
+                x?.product_type || x?.media_product_type || ''
+            ).toLowerCase());
+        if (!carousel(a) || !carousel(b)) {
+            return fail('not_both_carousels');
+        }
+        const count = Number(a.carousel_media_count);
+        const side = x => x?.edge_sidecar_to_children;
+        const children = x => Array.isArray(x?.carousel_media) &&
+            x.carousel_media.length
+                ? x.carousel_media
+                : (side(x)?.edges || []).map(e => e?.node).filter(Boolean);
+        const aa = children(a), bb = children(b);
+        if (!Number.isSafeInteger(count) || count <= aa.length ||
+            aa.length < 2 || bb.length !== aa.length) {
+            return fail('not_a_matching_count_hint');
+        }
+        const secondClaim = b.carousel_media_count == null ||
+            b.carousel_media_count === '' ? 0 : Number(b.carousel_media_count);
+        if (!Number.isSafeInteger(secondClaim) ||
+            (secondClaim !== 0 && secondClaim !== count &&
+                secondClaim !== bb.length)) {
+            return fail('detailed_count_conflict');
+        }
+        if ([a,b].some(x =>
+            side(x)?.page_info?.has_next_page === true ||
+            Number(x?.carousel_media_pending_post_count || 0) > 0
+        )) return fail('pending_or_paginated_children');
+        const idOf = x => typeof x === 'string' && /^\d+$/.test(x)
+            ? x : normalizePk(x);
+        const ids = arr => arr.map(idOf);
+        const ai = ids(aa), bi = ids(bb);
+        const aSet = new Set(ai), bSet = new Set(bi);
+        if (ai.some(id => !/^\d+$/.test(id)) ||
+            bi.some(id => !/^\d+$/.test(id)) ||
+            aSet.size !== ai.length || bSet.size !== bi.length ||
+            ai.length !== bi.length ||
+            ai.some(id => !bSet.has(id))) {
+            return fail('child_identity_mismatch');
+        }
+        // API representations may legitimately return the same genuine
+        // children in a different order. Verify types by ID, not position.
+        const sameOrder = ai.every((id,i) => id === bi[i]);
+        const bById = new Map(bb.map(child => [idOf(child), child]));
+        // Some Instagram response shapes expose an independent full ID
+        // inventory. It must not contradict the displayed child arrays.
+        for (const x of [a,b]) {
+            if (Array.isArray(x?.carousel_media_ids) &&
+                x.carousel_media_ids.length) {
+                const extraIds = ids(x.carousel_media_ids);
+                if (extraIds.length !== ai.length ||
+                    new Set(extraIds).size !== ai.length ||
+                    extraIds.some(id => !aSet.has(id))) {
+                    return fail('independent_child_ids_conflict');
+                }
+            }
+            if (Array.isArray(x?.edge_sidecar_to_children?.edges) &&
+                x.edge_sidecar_to_children.edges.length) {
+                const edgeIds = ids(x.edge_sidecar_to_children.edges
+                    .map(e => e?.node));
+                if (edgeIds.length !== ai.length ||
+                    new Set(edgeIds).size !== ai.length ||
+                    edgeIds.some(id => !aSet.has(id))) {
+                    return fail('sidecar_children_conflict');
+                }
+            }
+        }
+        const aOwner = normalizePk(a?.user);
+        const bOwner = normalizePk(b?.user);
+        if (aOwner && bOwner && aOwner !== bOwner) {
+            return fail('owner_identity_mismatch');
+        }
+        const aCode = String(a.code || a.shortcode || '');
+        const bCode = String(b.code || b.shortcode || '');
+        if (aCode && bCode && aCode !== bCode) {
+            return fail('shortcode_mismatch');
+        }
+        for (let i = 0; i < aa.length; i++) {
+            const c = aa[i], d = bById.get(ai[i]);
+            if ((c?.carousel_parent_id && idOf(c.carousel_parent_id) !== parent) ||
+                (d?.carousel_parent_id && idOf(d.carousel_parent_id) !== parent)) {
+                return fail('child_parent_mismatch');
+            }
+            const ca = Number(c?.media_type), cb = Number(d?.media_type);
+            if (Number.isInteger(ca) && ca > 0 &&
+                Number.isInteger(cb) && cb > 0 && ca !== cb) {
+                return fail('child_type_conflict');
+            }
+            if (Number(c?.deleted_reason || 0) > 0 ||
+                Number(d?.deleted_reason || 0) > 0) {
+                return fail('deleted_child_referenced');
+            }
+        }
+        return {ok:true, reason:'verified_accessible_count_hint_mismatch',
+            rootId:parent, declared:count, accessible:ai.length, sameOrder};
+    }
+
+
+    // Preserve archive filenames when a currently TAGGED-only unit had a
+    // previously verified native PROFILE POST identity. This is historical
+    // folder continuity only: do NOT add PROFILE roots or fake live proof.
+    function restoreHistoricalTaggedPostArchive(root) {
+        if (!state.userId) return 0;
+        const prior = loadDb()?.profiles?.[state.userId]?.media || {};
+        const items = Array.isArray(root?.carousel_media) &&
+            root.carousel_media.length
+                ? root.carousel_media
+                : (root?.edge_sidecar_to_children?.edges || [])
+                    .map(e => e?.node).filter(Boolean);
+        const units = items.length ? items : [root];
+        let restored = 0;
+        for (const child of units) {
+            const id = normalizePk(child);
+            const rec = state.queue.get(id);
+            const previous = prior[id];
+            if (!rec || rec.type !== 'TAGGED' ||
+                !(rec.sources instanceof Set) || !rec.sources.has('TAGGED') ||
+                previous?.type !== 'POST' ||
+                !Array.isArray(previous.sources) ||
+                !previous.sources.includes('PROFILE_GRID_NATIVE') ||
+                !Number.isSafeInteger(Number(previous.timestamp)) ||
+                Number(previous.timestamp) <= 0 ||
+                !['jpg','mp4'].includes(String(rec.ext || '').toLowerCase()) ||
+                !String(previous.shortcode || '') ||
+                !String(rec.shortcode || '') ||
+                canonicalShortcode(previous.shortcode) !==
+                    canonicalShortcode(rec.shortcode)) continue;
+            const timestamp = Number(previous.timestamp);
+            const expectedFilename = filename({
+                ...rec,type:'POST',timestamp
+            });
+            if (String(previous.filename || '') !== expectedFilename) continue;
+
+            rec.type = 'POST';
+            rec.timestamp = timestamp;
+            rec.filename = expectedFilename;
+            rec.historicalPostArchiveContinuity = true;
+            restored++;
+        }
+        return restored;
+    }
+
     // A server pagination end proves the LIST ended, not that each item
     // became an archived file. Validate each returned unit by exact ID and
     // source provenance, including sidecars and previously indexed files.
     // Never request extra data merely to make this check pass.
-    function discoveredMediaResolution(raw, source) {
+    function discoveredMediaResolution(raw, source, options = {}) {
         const fail = reason => ({ok:false, reason});
         const root = raw?.media && typeof raw.media === 'object'
             ? raw.media : raw;
@@ -10476,7 +11046,9 @@
         if (isCarousel && children.length < 2) {
             return fail('carousel_children_unavailable');
         }
-        if (Number.isSafeInteger(claimedCount) && claimedCount > units.length) {
+        if (Number.isSafeInteger(claimedCount) && claimedCount > units.length &&
+            !(source === 'TAGGED' &&
+              options?.verifiedAccessibleCarousel === true && isCarousel)) {
             return fail('carousel_item_count_gap');
         }
         const rootId = normalizePk(root);
@@ -10507,6 +11079,9 @@
 
     async function scanTaggedGraphQL() {
         state.coverage.tagged = false;
+        state.taggedCountHintMismatches = [];
+        state.taggedCountHintFailures = [];
+        state.taggedHistoricalPostRestored = 0;
 
         const initialDoc =
             net.taggedDocInitial ||
@@ -10554,6 +11129,7 @@
         const unresolvedReasons = new Map();
         let hydrationAttempts = 0;
         let hydratedRoots = 0;
+        let verifiedCountHintMismatches = 0;
         let endReason = 'max_pages';
         const seenCursors = new Set();
 
@@ -10679,6 +11255,16 @@
                 const rootId = normalizePk(media);
                 if (rootId) state.roots.TAGGED.add(rootId);
                 addMedia(media, 'TAGGED', 'TAGGED');
+                const historicalRestored = restoreHistoricalTaggedPostArchive(media);
+                if (historicalRestored) {
+                    state.taggedHistoricalPostRestored += historicalRestored;
+                    log(
+                        'TAGGED historical archive category preserved: root=' +
+                        rootId + ', files=' + historicalRestored +
+                        ' (previous native PROFILE POST evidence only; ' +
+                        'current PROFILE coverage unchanged).'
+                    );
+                }
                 let proof = discoveredMediaResolution(media, 'TAGGED');
                 let recovery = 'not_needed';
 
@@ -10706,10 +11292,97 @@
                             proof = {ok:false, reason:'media_info_identity_mismatch'};
                         } else {
                             addMedia(detailed, 'TAGGED', 'TAGGED');
-                            const detailedProof =
-                                discoveredMediaResolution(detailed, 'TAGGED');
-                            // Do not let a shorter hydrated carousel replace a
-                            // stronger unit-count claim from the original feed.
+                            state.taggedHistoricalPostRestored +=
+                                restoreHistoricalTaggedPostArchive(detailed);
+                            const countHintProof =
+                                taggedAccessibleCarouselProof(media, detailed);
+                            const detailedProof = discoveredMediaResolution(
+                                detailed, 'TAGGED',
+                                {verifiedAccessibleCarousel: countHintProof.ok}
+                            );
+                            if (!countHintProof.ok &&
+                                Number(media?.carousel_media_count || 0) > 1 &&
+                                proof.reason === 'carousel_item_count_gap') {
+                                const childrenOf = x =>
+                                    Array.isArray(x?.carousel_media) &&
+                                    x.carousel_media.length
+                                        ? x.carousel_media
+                                        : (x?.edge_sidecar_to_children?.edges || [])
+                                            .map(e => e?.node).filter(Boolean);
+                                const left = childrenOf(media);
+                                const right = childrenOf(detailed);
+                                const leftIds = left.map(normalizePk);
+                                const rightIds = right.map(normalizePk);
+                                const sameSet = leftIds.length === rightIds.length &&
+                                    new Set(leftIds).size === leftIds.length &&
+                                    new Set(rightIds).size === rightIds.length &&
+                                    leftIds.every(id => rightIds.includes(id));
+                                const mismatch = {
+                                    rootId,
+                                    reason: countHintProof.reason,
+                                    claimed: Number(media.carousel_media_count),
+                                    detailClaim:
+                                        detailed.carousel_media_count == null
+                                            ? null : Number(detailed.carousel_media_count),
+                                    listChildren: left.length,
+                                    detailChildren: right.length,
+                                    sameChildIds: sameSet,
+                                    sameChildOrder: leftIds.length === rightIds.length &&
+                                        leftIds.every((id,i) => id === rightIds[i]),
+                                    listMediaType: Number(media?.media_type || 0),
+                                    infoMediaType: Number(detailed?.media_type || 0),
+                                    listOwnerPresent: !!normalizePk(media?.user),
+                                    infoOwnerPresent: !!normalizePk(detailed?.user),
+                                    ownerMatch: !!normalizePk(media?.user) &&
+                                        normalizePk(media?.user) ===
+                                            normalizePk(detailed?.user),
+                                    sameShortcode: !!String(media?.code ||
+                                        media?.shortcode || '') &&
+                                        String(media?.code || media?.shortcode) ===
+                                            String(detailed?.code ||
+                                                detailed?.shortcode || ''),
+                                    listIndependentIds:
+                                        Array.isArray(media?.carousel_media_ids)
+                                            ? media.carousel_media_ids.length : null,
+                                    detailIndependentIds:
+                                        Array.isArray(detailed?.carousel_media_ids)
+                                            ? detailed.carousel_media_ids.length : null,
+                                    listSidecarNext:
+                                        media?.edge_sidecar_to_children?.page_info
+                                            ?.has_next_page === true,
+                                    detailSidecarNext:
+                                        detailed?.edge_sidecar_to_children?.page_info
+                                            ?.has_next_page === true,
+                                    listPending:
+                                        Number(media?.carousel_media_pending_post_count || 0),
+                                    detailPending:
+                                        Number(detailed?.carousel_media_pending_post_count || 0),
+                                };
+                                state.taggedCountHintFailures.push(mismatch);
+                                log(
+                                    'TAGGED count hint proof rejected: root=' +
+                                    rootId + ', reason=' + mismatch.reason +
+                                    ', list=' + mismatch.listChildren +
+                                    ', info=' + mismatch.detailChildren +
+                                    ', same_ids=' + mismatch.sameChildIds +
+                                    ', same_order=' + mismatch.sameChildOrder +
+                                    ', claims=' + mismatch.claimed +
+                                    '/' + (mismatch.detailClaim ?? '-') +
+                                    ', owner_match=' + mismatch.ownerMatch +
+                                    ', code_match=' + mismatch.sameShortcode +
+                                    ', types=' + mismatch.listMediaType +
+                                    '/' + mismatch.infoMediaType +
+                                    ', id_lists=' + (mismatch.listIndependentIds ?? '-') +
+                                    '/' + (mismatch.detailIndependentIds ?? '-') +
+                                    ', pending=' + mismatch.listPending +
+                                    '/' + mismatch.detailPending + '.',
+                                    'warn'
+                                );
+                            }
+                            // A matching full authenticated child-ID inventory
+                            // is proof only of CURRENTLY ACCESSIBLE media. A
+                            // larger numeric hint must stay visible in logs;
+                            // independent contradictory IDs must fail closed.
                             const rawCount = Number(media?.carousel_media_count || 0);
                             const fullChildren = Array.isArray(detailed?.carousel_media)
                                 ? detailed.carousel_media.length
@@ -10717,13 +11390,37 @@
                                     ? detailed.edge_sidecar_to_children.edges.length
                                     : 0;
                             if (detailedProof.ok && Number.isSafeInteger(rawCount) &&
-                                rawCount > 1 && fullChildren < rawCount) {
+                                rawCount > 1 && fullChildren < rawCount &&
+                                !countHintProof.ok) {
                                 proof = {ok:false, reason:'hydrated_carousel_count_gap'};
                             } else {
                                 proof = detailedProof;
                                 if (proof.ok) {
                                     hydratedRoots++;
                                     recovery = 'web_media_info_resolved';
+                                    if (countHintProof.ok) {
+                                        verifiedCountHintMismatches++;
+                                        state.taggedCountHintMismatches.push({
+                                            rootId,
+                                            shortcode: String(media?.code ||
+                                                media?.shortcode || ''),
+                                            declared: countHintProof.declared,
+                                            accessible: countHintProof.accessible,
+                                            sameAuthenticatedChildren: true,
+                                            sameOrder: countHintProof.sameOrder,
+                                            historicalCompletenessUnknown: true,
+                                        });
+                                        log(
+                                            'TAGGED accessible carousel count hint mismatch: root=' +
+                                            rootId + ', declared=' + countHintProof.declared +
+                                            ', list=info_same_children=' +
+                                            countHintProof.accessible +
+                                            ', status=accessible_units_verified_only. ' +
+                                            'The historical declared count is NOT explained; ' +
+                                            'no fourth media ID was inferred.',
+                                            'warn'
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -10830,6 +11527,9 @@
             `TAGGED GraphQL complete: pages=${pages}, roots=${totalRoots}, ` +
             `resolved=${resolvedRoots}, unresolved=${unresolvedRoots}, ` +
             `hydration=${hydratedRoots}/${hydrationAttempts}, ` +
+            `count_hint_mismatches=${verifiedCountHintMismatches}, ` +
+            `count_hint_rejected=${state.taggedCountHintFailures.length}, ` +
+            `historical_post_paths=${state.taggedHistoricalPostRestored}, ` +
             `end=${endReason}, ended=${state.coverage.tagged}, ` +
             `reasons=${[...unresolvedReasons].map(([key, count]) =>
                 key + ':' + count).join(',') || '-'}. ` +
@@ -10898,46 +11598,27 @@
         isHighlight = false,
         label = 'STORY'
     ) {
-        const doc =
-            net.storyReelDoc ||
-            APP.STORY_REEL_FALLBACK_DOC;
-
-        const variables = {
-            reel_ids_arr: [
-                String(reelId),
-            ],
-            __relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider:
-                true,
-        };
-
-        if (isHighlight) {
-            variables.is_highlight =
-                true;
+        // Story SOLO must never replay a guessed GraphQL contract.
+        if (label === 'SINGLE STORY viewer') {
+            const route = storyActiveRouteInfo(location.href);
+            const native = route
+                ? verifiedNativeStoryForViewer(route.username) : null;
+            if (!native || native.userId !== String(reelId))
+                throw new Error(
+                    'SINGLE STORY: réponse native vérifiée indisponible ; ' +
+                    'aucune requête GraphQL supplémentaire effectuée.');
+            return native.reels;
         }
 
-        const d =
-            await webRelayGql(
-                doc,
-                variables,
-                'PolarisStoriesV3ReelPageStandaloneQuery',
-                {
-                    endpoint: 'query',
-                    rootField:
-                        STORY_REEL_ROOT_KEY,
-                }
-            );
-
-        const reels =
-            storyReelsFromPayload(
-                d
-            );
-
-        if (!reels) {
+        // Full STORY/HIGHLIGHT scans must not reuse fixed, unverified
+        // standalone Relay variables (previously error 1675012).
+        // Existing authenticated native observations only; otherwise
+        // return INCOMPLETE via the caller's existing catch branch.
+        const reels=verifiedNativeStoryForScan(reelId,isHighlight);
+        if (!reels)
             throw new Error(
-                `${label}: Web GraphQL reels_media root missing.`
-            );
-        }
-
+                label + ': aucune réponse Story/Highlight native vérifiée ; ' +
+                'requête GraphQL reconstruite interdite, couverture INCOMPLETE.');
         return reels;
     }
 
@@ -11031,16 +11712,15 @@
     }
 
     async function getHighlightTrayWeb() {
+        // A stored tray from another user, an earlier page session or
+        // an error-bearing partial response is NOT server-end evidence.
+        const age = Date.now() - Number(net.highlightTraySeenAt || 0);
         const cached =
             net.highlightTrayData &&
-            String(
-                net.highlightTrayUserId ||
-                ''
-            ) ===
-                String(
-                    state.userId ||
-                    ''
-                )
+            String(net.highlightTrayUserId || '') === String(state.userId || '') &&
+            Number.isFinite(age) && age >= 0 && age <= 120000 &&
+            !(Array.isArray(net.highlightTrayData.errors) &&
+                net.highlightTrayData.errors.length)
                 ? net.highlightTrayData
                 : null;
 
@@ -11051,58 +11731,11 @@
             };
         }
 
-        const doc =
-            net.highlightTrayDoc ||
-            APP.HIGHLIGHT_TRAY_FALLBACK_DOC;
-
-        const variables =
-            net.highlightTrayVariables &&
-            typeof net.highlightTrayVariables ===
-                'object'
-                ? JSON.parse(
-                    JSON.stringify(
-                        net.highlightTrayVariables
-                    )
-                )
-                : {
-                    user_id:
-                        String(
-                            state.userId
-                        ),
-                };
-
-        variables.user_id =
-            String(
-                state.userId
-            );
-
-        const endpoint =
-            net.highlightTrayEndpoint === 'query'
-                ? 'query'
-                : 'api';
-
-        const friendly =
-            net.highlightTrayFriendly ||
-            'PolarisProfileStoryHighlightsTrayContentQuery';
-
-        const d =
-            await webRelayGql(
-                doc,
-                variables,
-                friendly,
-                {
-                    endpoint,
-                    rootField:
-                        endpoint === 'query'
-                            ? HIGHLIGHT_TRAY_CONNECTION_KEY
-                            : '',
-                }
-            );
-
-        return {
-            data: d,
-            source: 'graphql',
-        };
+        // Never construct a guessed Highlight tray request when the
+        // browser has not supplied a target-scoped native response.
+        throw new Error(
+            'HIGHLIGHT tray: aucune réponse native vérifiée ; ' +
+            'requête GraphQL reconstruite interdite, couverture INCOMPLETE.');
     }
 
     async function scanHighlights() {
@@ -11694,6 +12327,146 @@
         }
     }
 
+    // In a partial PROFILE, the native parent can declare six slides while
+    // two independent authenticated sources enumerate the SAME five real
+    // children. Grant ONLY those five identified, hydrated file units.
+    // Never treat the numeric count as a sixth ID or a full carousel.
+    function nativeHydratedCarouselChildProof(raw, rec) {
+        const fail = reason => ({ok:false,reason,ids:[]});
+        if (!raw || !rec || rec.type !== 'POST' ||
+            rec.hydratedByApi !== true || rec.structureComplete !== true ||
+            rec.forceHydrate === true || !/^\d+$/.test(String(rec.id || ''))) {
+            return fail('root_or_deep_hydration_unverified');
+        }
+        const rootId=String(rec.id);
+        if (normalizePk(raw) !== rootId ||
+            !state.roots.POST.has(rootId) ||
+            !(rec.sources instanceof Set) ||
+            !rec.sources.has('PROFILE_GRID_NATIVE') ||
+            !rec.sources.has('OWNED_DEEP_HYDRATION')) {
+            return fail('native_or_hydrated_root_identity');
+        }
+        const code=canonicalShortcode(raw.code || raw.shortcode || '');
+        const recCode=canonicalShortcode(rec.shortcode || '');
+        if (!code || !recCode || code !== recCode ||
+            shortcodeId(code) !== rootId) {
+            return fail('shortcode_root_mismatch');
+        }
+        const nativeOwner=normalizePk(raw.user);
+        if (nativeOwner && nativeOwner !== String(state.userId)) {
+            return fail('native_owner_conflict');
+        }
+        const sidecar=raw?.edge_sidecar_to_children;
+        if (sidecar?.page_info?.has_next_page === true ||
+            Number(raw?.carousel_media_pending_post_count || 0) > 0) {
+            return fail('native_children_paginated_or_pending');
+        }
+        const children=Array.isArray(raw.carousel_media) &&
+            raw.carousel_media.length
+                ? raw.carousel_media
+                : (sidecar?.edges || []).map(e=>e?.node).filter(Boolean);
+        const ids=children.map(normalizePk).map(String);
+        const unique=new Set(ids);
+        const claimed=Number(rec.declaredUnitsHint || 0);
+        if (children.length < 2 ||
+            !Number.isSafeInteger(claimed) || claimed <= children.length ||
+            ids.some(id=>!/^\d+$/.test(id)) ||
+            unique.size !== children.length ||
+            rec.expectedUnits !== children.length ||
+            rec.apiUnits !== children.length ||
+            !(rec.knownUnitIds instanceof Set) ||
+            rec.knownUnitIds.size !== children.length ||
+            ids.some(id=>!rec.knownUnitIds.has(id)) ||
+            queuedUnitsForRoot(rootId) !== children.length) {
+            return fail('independent_child_inventory_mismatch');
+        }
+        if (Array.isArray(raw.carousel_media_ids) &&
+            raw.carousel_media_ids.length) {
+            const hinted=raw.carousel_media_ids.map(x=>
+                typeof x==='string' ? x : normalizePk(x));
+            if (hinted.length !== ids.length ||
+                new Set(hinted).size !== ids.length ||
+                hinted.some(id=>!unique.has(String(id)))) {
+                return fail('conflicting_independent_child_ids');
+            }
+        }
+        for (const child of children) {
+            const id=normalizePk(child);
+            if (child.carousel_parent_id &&
+                String(child.carousel_parent_id).split('_')[0] !== rootId) {
+                return fail('child_parent_conflict');
+            }
+            if (Number(child.deleted_reason || 0)>0) {
+                return fail('deleted_child_reference');
+            }
+            const m=state.queue.get(id);
+            if (!m || m.type !== 'POST' || !m.url || !m.filename ||
+                !(m.rootIds instanceof Set) || !m.rootIds.has(rootId) ||
+                !(m.sources instanceof Set) ||
+                !m.sources.has('PROFILE_GRID_NATIVE') ||
+                !m.sources.has('OWNED_DEEP_HYDRATION')) {
+                return fail('child_not_independently_resolved');
+            }
+            const nativeType=Number(child.media_type || 0);
+            if (nativeType === 2 && m.ext !== 'mp4') {
+                return fail('child_video_extension_conflict');
+            }
+            if (nativeType === 1 && m.ext !== 'jpg') {
+                return fail('child_image_extension_conflict');
+            }
+        }
+        return {ok:true,reason:'five_accessible_children_two_sources',
+            ids,declared:claimed,accessible:ids.length};
+    }
+
+    function reconcileNativeHydratedCarouselChildren() {
+        const verified=state.verifiedNativeAccessibleCarouselMediaIds;
+        if (!(verified instanceof Set)) return;
+        verified.clear();
+        if (!scanSelected('post') || state.coverage.ownedHydration !== true ||
+            !state.userId || state.cancelled || state.feedbackRequired ||
+            state.rateLimited || state.apiUnhealthy) return;
+        const key=String(state.username||'').toLowerCase();
+        const owner=String(state.profileInfo?.pk ||
+            state.profileInfo?.id || '').split('_')[0];
+        const session=state.nativeProfileEvidenceSession;
+        const capture=net.gridCaptureSeenAtByUser?.get(key);
+        const audit=net.gridNativeAuditByUser?.get(key);
+        const native=net.gridByUser?.get(key);
+        if (!owner || owner!==String(state.userId) ||
+            !session || session.key!==key ||
+            session.userId!==String(state.userId) ||
+            !Number.isFinite(session.acceptedAt) ||
+            !Number.isFinite(capture) ||
+            !(capture===session.acceptedCapturedAt ||
+                capture>=session.acceptedAt) ||
+            !(native instanceof Map) ||
+            !audit || (audit.initial||0)+(audit.continuation||0)<1) return;
+        let eligibleRoots=0;
+        for(const [id,raw] of native) {
+            const rec=state.rootCatalog.get(String(id));
+            if (!rec || rec.type!=='POST' ||
+                !Number.isSafeInteger(rec.declaredUnitsHint) ||
+                rec.declaredUnitsHint <= rec.expectedUnits) continue;
+            const proof=nativeHydratedCarouselChildProof(raw,rec);
+            if (!proof.ok) {
+                log('PROFILE accessible carousel children NOT authorized: '+
+                    String(id)+', reason='+proof.reason+'.', 'warn');
+                continue;
+            }
+            for(const childId of proof.ids) verified.add(childId);
+            eligibleRoots++;
+            log('PROFILE accessible carousel children individually verified: '+
+                String(id)+', native=deep=' + proof.accessible +
+                ', declared='+proof.declared+
+                '; partial only, missing slide unknown, PROFILE INCOMPLETE.', 'warn');
+        }
+        if (eligibleRoots) log(
+            'PROFILE accessible carousel child-only grant: roots='+
+            eligibleRoots+', exact_media='+verified.size+
+            '; never grants PROFILE or carousel completeness.');
+    }
+
     function verifiedAccessibleMedia() {
         const shadowVerified =
             state.scanPlan?.post === true &&
@@ -11731,7 +12504,25 @@
                     [...m.rootIds].some(rootId =>
                         state.verifiedPassiveProfilePostRootIds.has(String(rootId))
                     );
-                return publicProven || nativeIndividualProven;
+                // Preserve download eligibility via a CURRENT completed
+                // TAGGED collection for a previously native-verified POST.
+                // Historical filenames do not grant current PROFILE proof.
+                const taggedPresent = m.historicalPostArchiveContinuity === true &&
+                    state.scanPlan?.tagged === true &&
+                    state.coverage.tagged === true &&
+                    m.sources.has('TAGGED') &&
+                    [...m.rootIds].some(rootId =>
+                        state.roots.TAGGED.has(String(rootId))
+                    );
+                const nativeHydratedChildProven =
+                    state.scanPlan?.post === true &&
+                    state.coverage.ownedHydration === true &&
+                    m.sources.has('PROFILE_GRID_NATIVE') &&
+                    m.sources.has('OWNED_DEEP_HYDRATION') &&
+                    state.verifiedNativeAccessibleCarouselMediaIds instanceof Set &&
+                    state.verifiedNativeAccessibleCarouselMediaIds.has(id);
+                return publicProven || nativeIndividualProven ||
+                    nativeHydratedChildProven || taggedPresent;
             }
 
             if (m.type === 'REEL') {
@@ -11839,6 +12630,9 @@
                     .map(String).sort(),
                 passiveProfilePosts:
                     [...(state.verifiedPassiveProfilePostRootIds || [])]
+                        .map(String).sort(),
+                nativeAccessibleCarouselChildren:
+                    [...(state.verifiedNativeAccessibleCarouselMediaIds || [])]
                         .map(String).sort(),
                 tagged: [...state.roots.TAGGED].map(String).sort(),
                 highlight: [...state.roots.HIGHLIGHT].map(String).sort(),
@@ -12829,7 +13623,9 @@
         // Fresh per-scan snapshots; resilient to older in-memory test fixtures.
         state.profileMainGridRootIds = new Set();
         state.profileDomObservedRootIds = new Set();
+        state.reelsTabObservedRootIds = new Set();
         state.verifiedProfileDomApiRootIds = new Set();
+        state.profileDomHydrationFailures = [];
 
         for (const s of Object.values(state.roots)) {
             s.clear();
@@ -13028,6 +13824,7 @@
             reconcileProfileGridCoverage();
             reconcileEmptyReelsCoverage();
             reconcilePassiveProfilePostRoots();
+            reconcileNativeHydratedCarouselChildren();
             const profileEvidence = profileSourceDiagnosticSnapshot();
             const c = profileEvidence.counts;
             log(
@@ -13042,10 +13839,55 @@
                 ', dom_candidates=' + c.domCandidates +
                 ', main_outside_public_native=' + c.mainOutsidePublicNative +
                 ', independent_reels=' + c.independentNativeReels +
+                ', reels_dom_verified=' + c.independentReelsDom +
                 ', main_reels_overlap=' + c.mainAlsoInIndependentReels +
                 '. DOM/reels never grant PROFILE completeness.',
                 c.gapMainVsCounter ? 'warn' : 'info'
             );
+            if (scanSelected('post') && scanSelected('reel')) {
+                const audit=profileHistoricalRootAudit();
+                log(
+                    'PROFILE HISTORICAL AUDIT (read-only): historical=' +
+                    audit.historicalRootCount +
+                    ' (native=' + audit.historicalNativeProvenanceCount +
+                    ', dom_only=' + audit.historicalDomOnlyCount +
+                    '), current_main_plus_reels=' +
+                    audit.currentObservedRootCount +
+                    ', absent_from_current=' +
+                    audit.historicRootsAbsentFromCurrent +
+                    ' (native=' + audit.historicNativeAbsent +
+                    ', dom_only=' + audit.historicDomOnlyAbsent +
+                    '), dom_unresolved=' +
+                    audit.currentUnresolvedDomCandidateIds.length +
+                    ', counter_history_delta=' +
+                    audit.numericCounterVsHistory +
+                    '. No coverage or archive changes.',
+                    'warn'
+                );
+                for (const old of audit.missing.slice(0,40)) {
+                    log(
+                        'PROFILE historic root not re-proven: root=' +
+                        old.rootId + ', code=' + old.shortcode +
+                        ', source=' + old.provenance +
+                        ', historic_units=' + old.historicalUnits +
+                        ', current_queued_units=' +
+                        old.currentQueuedHistoricalUnits +
+                        ', dom_candidate=' + old.currentDomCandidate +
+                        ', status=' + old.status + '.',
+                        'warn'
+                    );
+                }
+                for (const bad of state.profileDomHydrationFailures || []) {
+                    log(
+                        'PROFILE DOM rejection summary: root=' +
+                        (bad.rootId || '-') +
+                        ', code=' + bad.shortcode +
+                        ', reason=' + bad.reason +
+                        ', http=' + (bad.httpStatus || '-') + '.',
+                        'warn'
+                    );
+                }
+            }
             updateStats();
 
             logScanProfilerSummary(
@@ -14623,6 +15465,140 @@
         await downloadMissing();
     }
 
+
+    // Previously verified native/DOM PROFILE archive receipts identify
+    // historical parent roots. They NEVER prove current access, a missing
+    // server page, or permission to re-download an old media ID.
+    function reconcileHistoricalProfileRoots(input = {}) {
+        const valid = x => /^\d+$/.test(String(x || ''));
+        const ids = list => new Set(
+            (Array.isArray(list) ? list : []).map(String).filter(valid)
+        );
+        const main = ids(input.main);
+        const reels = ids(input.reels);
+        const dom = ids(input.dom);
+        const native = ids(input.native);
+        const currentMediaIds = ids(input.currentMediaIds);
+        const observed = new Set([...main, ...reels]);
+        const selectedPost = input.selectedPost === true;
+        const selectedReel = input.selectedReel === true;
+        const completeSelection = selectedPost && selectedReel;
+        const expected = Number(input.expected);
+        const countVerified =
+            Number.isSafeInteger(expected) && expected >= 0;
+        const groups = new Map();
+        const ledger = input.ledger && typeof input.ledger === 'object'
+            ? input.ledger : {};
+
+        for (const [mediaId, old] of Object.entries(ledger)) {
+            if (!valid(mediaId) || !old || typeof old !== 'object' ||
+                !['POST','REEL'].includes(old.type) ||
+                !Array.isArray(old.sources)) continue;
+            const nativeSource = old.sources.includes('PROFILE_GRID_NATIVE');
+            const domSource = old.sources.includes('PROFILE_GRID_DOM');
+            // No tagged-only item or historical receipt without source proof
+            // can establish historical ownership.
+            if (!nativeSource && !domSource) continue;
+            const code = canonicalShortcode(old.shortcode);
+            const parentId = shortcodeId(code);
+            if (!code || !valid(parentId)) continue;
+            let group = groups.get(parentId);
+            if (!group) {
+                group = {
+                    rootId:parentId, shortcode:code,
+                    mediaIds:new Set(), nativeSource:false, domSource:false,
+                };
+                groups.set(parentId, group);
+            }
+            group.mediaIds.add(mediaId);
+            group.nativeSource ||= nativeSource;
+            group.domSource ||= domSource;
+        }
+
+        const roots = [...groups.values()]
+            .sort((a,b)=>a.rootId.localeCompare(b.rootId));
+        const missing = roots
+            .filter(g=>!observed.has(g.rootId))
+            .map(g=>{
+                const historicalMedia=[...g.mediaIds];
+                const presentUnits=historicalMedia.filter(id=>
+                    currentMediaIds.has(id)
+                ).length;
+                const domLink=dom.has(g.rootId);
+                return {
+                    rootId:g.rootId,shortcode:g.shortcode,
+                    provenance:g.nativeSource
+                        ? 'PROFILE_GRID_NATIVE' : 'PROFILE_GRID_DOM',
+                    historicalUnits:historicalMedia.length,
+                    currentQueuedHistoricalUnits:presentUnits,
+                    currentDomCandidate:domLink,
+                    currentNativeRoot:native.has(g.rootId),
+                    status:domLink
+                        ? 'current_dom_candidate_unverified'
+                        : presentUnits
+                            ? 'historical_root_with_current_media_only'
+                            : 'historical_root_not_in_current_selection',
+                };
+            });
+        const nativeMissing = missing.filter(x=>
+            x.provenance === 'PROFILE_GRID_NATIVE'
+        ).length;
+        return {
+            kind:completeSelection
+                ? 'PROFILE_HISTORICAL_RECONCILIATION_DIAGNOSTIC'
+                : 'PROFILE_HISTORICAL_COMPARISON_NOT_SELECTED',
+            selectedPost,selectedReel,
+            expectedAuthenticated:countVerified ? expected : null,
+            historicalRootCount:groups.size,
+            historicalNativeProvenanceCount:
+                roots.filter(x=>x.nativeSource).length,
+            historicalDomOnlyCount:
+                roots.filter(x=>!x.nativeSource).length,
+            currentObservedRootCount:observed.size,
+            currentMatchedHistoricalRoots:roots.length-missing.length,
+            historicRootsAbsentFromCurrent:missing.length,
+            historicNativeAbsent:nativeMissing,
+            historicDomOnlyAbsent:missing.length-nativeMissing,
+            currentRootsWithNoHistoricalEvidence:
+                [...observed].filter(id=>!groups.has(id)).sort(),
+            currentUnresolvedDomCandidateIds:
+                [...dom].filter(id=>!observed.has(id)).sort(),
+            numericCounterVsHistory:countVerified
+                ? expected-groups.size : null,
+            numericCounterVsCurrent:countVerified
+                ? expected-observed.size : null,
+            // During TAGGED-only sessions this list is withheld rather
+            // than misrepresenting all historical roots as missing.
+            missing:completeSelection ? missing : [],
+            warning:!completeSelection
+                ? 'POSTS and REELS were not both selected; historic/current ' +
+                  'comparison does not establish PROFILE coverage.'
+                : 'Past receipts and media_count are not current server ' +
+                  'pagination. TAGGED/DOM observations cannot establish ' +
+                  'current OWNED membership, deleted files or downloads.',
+        };
+    }
+
+    function profileHistoricalRootAudit() {
+        const key=String(state.username || '').toLowerCase();
+        const reels=net.reelsByUserId?.get(String(state.userId || ''));
+        const native=net.gridByUser?.get(key);
+        return reconcileHistoricalProfileRoots({
+            ledger:loadDb()?.profiles?.[state.userId]?.media || {},
+            main:[...(state.profileMainGridRootIds || [])],
+            reels:[...new Set([
+                ...(reels instanceof Map ? reels.keys() : []),
+                ...(state.reelsTabObservedRootIds || []),
+            ])],
+            native:native instanceof Map ? [...native.keys()] : [],
+            dom:[...(state.profileDomObservedRootIds || [])],
+            currentMediaIds:[...state.queue.keys()],
+            expected:state.expected,
+            selectedPost:scanSelected('post'),
+            selectedReel:scanSelected('reel'),
+        });
+    }
+
     function profileSourceDiagnosticSnapshot() {
         // Read-only evidence. Main PROFILE is captured before visiting
         // independent REELS; DOM links remain candidates, never proof.
@@ -14639,6 +15615,8 @@
         const reelMap = net.reelsByUserId?.get(String(state.userId || ''));
         const reelRoots = reelMap instanceof Map
             ? new Set(reelMap.keys()) : new Set();
+        const reelDomRoots = state.reelsTabObservedRootIds instanceof Set
+            ? state.reelsTabObservedRootIds : new Set();
         const valid = id => /^\d+$/.test(String(id));
         const list = xs => [...xs].map(String).filter(valid).sort();
         const pub = new Set(list(publicRoots));
@@ -14646,6 +15624,7 @@
         const dom = new Set(list(domCandidates));
         const main = new Set(list(mainRoots));
         const reels = new Set(list(reelRoots));
+        const reelDom = new Set(list(reelDomRoots));
         const publicNative = new Set([...pub, ...nat]);
         const withDom = new Set([...publicNative, ...dom]);
         const expected = Number(state.profileInfo?.media_count);
@@ -14664,12 +15643,28 @@
                 state.coverage?.publicShadow === true,
             nativeServerEnded:nativePage?.has_next_page === false &&
                 nativeAudit?.lastHasNext === 'false',
+            nativeRequestProvenance:{
+                observedInitial:Number(nativeAudit?.initial || 0),
+                observedContinuations:Number(nativeAudit?.continuation || 0),
+                firstPageContractRecorded:
+                    net.gridNativeInitialByUser?.has(key) === true,
+                continuationContractRecorded:
+                    net.gridNativeContinuationByUser?.has(key) === true,
+                lastHasNext:String(nativeAudit?.lastHasNext || 'unknown'),
+                // A terminal page reached without its initial contract
+                // is NOT proof that the beginning of the list was captured.
+                observedEndWithoutFirstPageContract:
+                    nativePage?.has_next_page === false &&
+                    !(Number(nativeAudit?.initial || 0) > 0 &&
+                      net.gridNativeInitialByUser?.has(key) === true),
+            },
             counts:{
                 public:pub.size,
                 native:nat.size,
                 domCandidates:dom.size,
                 mainGridSnapshot:main.size,
                 independentNativeReels:reels.size,
+                independentReelsDom:reelDom.size,
                 publicNativeUnion:publicNative.size,
                 publicNativeOverlap:overlap(pub,nat),
                 mainOutsidePublicNative:
@@ -14688,6 +15683,7 @@
                 domCandidates:list(dom),
                 mainGridSnapshot:list(main),
                 independentNativeReels:list(reels),
+                independentReelsDom:list(reelDom),
             },
             warning:'Diagnostic only: DOM candidates, independent REELS ' +
                 'and Instagram counters do not establish missing PROFILE ' +
@@ -14764,11 +15760,20 @@
                 accessibleOwnedRoots: ownedCount(),
                 globalGap: globalGap(),
                 profileSourceDiagnostics: profileSourceDiagnosticSnapshot(),
+                profileHistoricalRootAudit: profileHistoricalRootAudit(),
+                profileDomHydrationFailures:
+                    (state.profileDomHydrationFailures || []).map(x=>({...x})),
                 publicShadow: { ...state.shadow },
                 connectedHidden: {
                     ...state.hidden,
                     recoveredCodes: [...state.hidden.recoveredCodes],
                 },
+                taggedCountHintMismatches:
+                    (state.taggedCountHintMismatches || []).map(x => ({...x})),
+                taggedCountHintFailures:
+                    (state.taggedCountHintFailures || []).map(x => ({...x})),
+                taggedHistoricalPostRestored:
+                    Number(state.taggedHistoricalPostRestored || 0),
                 hiddenArchive: {
                     media: hiddenMediaCount(),
                     filesOnDisk: state.diskHidden.size,
@@ -15958,7 +16963,7 @@
     
             const m =
                 u.pathname.match(
-                    /^\/stories\/([A-Za-z0-9._]+)\/(\d+)\/?/
+                    /^\/stories\/([A-Za-z0-9._]{1,30})\/(\d+)\/?$/
                 );
     
             if (!m) {
@@ -16023,6 +17028,13 @@
             return {kind:'story-viewer',route:'story',username,
                 mediaId:'',shortcode:'',key:'story-viewer:'+username.toLowerCase()};
         } catch {return null;}
+    }
+
+    // Both Instagram viewer URL forms refer to the current Story owner.
+    // A numeric permalink supplies an additional exact media identity;
+    // a username-only viewer never invents one.
+    function storyActiveRouteInfo(value) {
+        return storyPermalinkInfo(value) || storyViewerRouteInfo(value);
     }
 
     function singleDownloadTargetFromUrl(value) {
@@ -16547,9 +17559,19 @@
                     (el.tagName?.toLowerCase()==='video'?1.15:1)};
             })
             .sort((a,b)=>b.score-a.score)
-            .map(x=>storyAssetKey(x.el.currentSrc||x.el.src||
-                x.el.getAttribute?.('src')||''))
-            .find(Boolean) || '';
+            .map(x=>{
+                const el=x.el;
+                const src=el.currentSrc||el.src||
+                    el.getAttribute?.('src')||'';
+                const key=storyAssetKey(src);
+                if(key) return key;
+                // Firefox can render Story video through a blob: URL.
+                // The native CDN poster is useful ONLY as an exact asset
+                // proof; a blob URL alone proves no Story identity.
+                return el.tagName?.toLowerCase()==='video'
+                    ? storyAssetKey(el.poster || el.getAttribute?.('poster') || '')
+                    : '';
+            })[0] || '';
     }
 
     function storyItemAssetKeys(item) {
@@ -16564,22 +17586,28 @@
     }
 
     async function resolveStoryViewerItem(target) {
-        const before=storyViewerRouteInfo(location.href);
-        if(!before || target?.kind!=='story-viewer' ||
-            before.username.toLowerCase()!==String(target.username||'').toLowerCase())
-            throw new Error('SINGLE STORY: le lecteur ne correspond plus au compte demandé.');
+        const before=storyActiveRouteInfo(location.href);
+        const direct=target?.kind==='story';
+        const expectedId=direct ? String(target?.mediaId||'') : '';
+        if(!before || !['story-viewer','story'].includes(target?.kind) ||
+            before.kind!==target.kind ||
+            before.username.toLowerCase()!==String(target.username||'').toLowerCase() ||
+            (direct && (!/^\d+$/.test(expectedId) || before.mediaId!==expectedId)))
+            throw new Error('SINGLE STORY: le lecteur ne correspond plus au compte ou média demandé.');
 
         const visibleBefore=storyVisibleAssetKey();
         const username=before.username;
-        let userId=String(state.username.toLowerCase()===username.toLowerCase()
-            ? state.userId||'' : '');
-        if(!/^\d+$/.test(userId)) {
-            // Only one verified profile HTML request, on deliberate click.
-            const profile=await fetchProfilePageMetadata(username);
-            userId=String(profile?.pk||profile?.id||'').split('_')[0];
-            if(!/^\d+$/.test(userId))
-                throw new Error('SINGLE STORY: ID du compte non confirmé.');
-        }
+        const native=verifiedNativeStoryForViewer(username);
+        if(!native)
+            throw new Error(
+                'SINGLE STORY: aucune Story native vérifiée pour le lecteur ; ' +
+                'aucune requête Instagram supplémentaire effectuée.');
+        const userId=native.userId;
+        if(!/^\d+$/.test(userId) ||
+            (state.username.toLowerCase()===username.toLowerCase() &&
+                /^\d+$/.test(String(state.userId||'')) &&
+                String(state.userId)!==userId))
+            throw new Error('SINGLE STORY: identité du compte contradictoire.');
         const reels=await fetchWebStoryReel(userId,false,'SINGLE STORY viewer');
         const reel=reels.find(x=>hiId(x?.id)===userId);
         if(!reel || !Array.isArray(reel.items) || reel.items.length===0)
@@ -16588,33 +17616,56 @@
         const items=reel.items.filter(x=>/^\d+$/.test(normalizePk(x)));
         if(items.length!==reel.items.length)
             throw new Error('SINGLE STORY: identité média absente dans la réponse.');
-        let selected;
-        if(items.length===1) {
-            selected=items[0];
-        } else {
-            const matches=visibleBefore
-                ? items.filter(x=>storyItemAssetKeys(x).has(visibleBefore))
-                : [];
-            if(matches.length!==1)
-                throw new Error('SINGLE STORY: plusieurs Stories, le média affiché est ambigu. Aucun téléchargement.');
-            selected=matches[0];
-        }
+        // Even a single native item must be the one currently visible.
+        // A once-valid cached Story cannot authorize a different slide.
+        const matches=visibleBefore
+            ? items.filter(x =>
+                (!expectedId || normalizePk(x)===expectedId) &&
+                storyItemAssetKeys(x).has(visibleBefore))
+            : [];
+        if(matches.length!==1)
+            throw new Error(
+                'SINGLE STORY: Story affichée non prouvée par la réponse native ; '+
+                'aucun téléchargement.');
+        const selected=matches[0];
 
-        const after=storyViewerRouteInfo(location.href);
-        if(!after || after.username.toLowerCase()!==username.toLowerCase() ||
-            (items.length>1 && storyVisibleAssetKey()!==visibleBefore))
+        const after=storyActiveRouteInfo(location.href);
+        if(!after || after.kind!==before.kind ||
+            after.username.toLowerCase()!==username.toLowerCase() ||
+            (direct && after.mediaId!==expectedId) ||
+            (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé pendant la vérification.');
 
         const id=normalizePk(selected);
         log('SINGLE STORY viewer verified: account='+username+
             ', items='+items.length+', id='+id+'.');
-        // Keep full media-info, filenames and all-or-nothing downloader.
-        const item=await fetchStandaloneMediaInfo(id,'SINGLE STORY '+id);
-        const finalRoute=storyViewerRouteInfo(location.href);
-        if(!finalRoute || finalRoute.username.toLowerCase()!==username.toLowerCase() ||
-            (items.length>1 && storyVisibleAssetKey()!==visibleBefore))
+        // Native authenticated item already contains the exact URL.
+        // No synthetic Relay and no extra media-info request is needed.
+        const exactUrl=isVideo(selected)
+            ? bestVideo(selected) : bestImage(selected,false);
+        if(!exactUrl || !storyAssetKey(exactUrl))
+            throw new Error('SINGLE STORY: média natif non téléchargeable, aucune requête supplémentaire.');
+        const finalRoute=storyActiveRouteInfo(location.href);
+        if(!finalRoute || finalRoute.kind!==before.kind ||
+            finalRoute.username.toLowerCase()!==username.toLowerCase() ||
+            (direct && finalRoute.mediaId!==expectedId) ||
+            (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé avant le téléchargement.');
-        return item;
+        // Web Story items may carry only user.pk, while the verified
+        // reel.user / reel.owner holds the username. Merge only the
+        // already cross-checked native owner; never guess attribution.
+        const verifiedOwner = reel.user || reel.owner;
+        if (!verifiedOwner) return selected;
+        const itemUser = selected.user && typeof selected.user === 'object'
+            ? selected.user : {};
+        return {
+            ...selected,
+            user: {
+                ...verifiedOwner,
+                ...itemUser,
+                username: cleanUser(verifiedOwner.username || itemUser.username || ''),
+            },
+        };
     }
 
     async function downloadSingleTarget(
@@ -16724,13 +17775,13 @@
             );
     
             const item =
-                resolved.kind==='story-viewer'
+                (resolved.kind==='story-viewer' || resolved.kind==='story')
                     ? await resolveStoryViewerItem(resolved)
                     : await fetchStandaloneMediaInfo(
                         id,
                         `SINGLE ${String(resolved.kind || 'media').toUpperCase()} ${label}`
                     );
-            const actualId=resolved.kind==='story-viewer'
+            const actualId=(resolved.kind==='story-viewer' || resolved.kind==='story')
                 ? normalizePk(item) : id;
 
             const forcedType =

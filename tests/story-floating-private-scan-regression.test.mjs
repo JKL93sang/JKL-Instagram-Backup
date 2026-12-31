@@ -9,8 +9,8 @@ function extract(name){
     assert.ok(end>i,'unterminated production function '+name);
     return src.slice(i,end+7);
 }
-const storyId='4029055053167733140'; // actual logged Story identity; no media URL
-const username='b_kkaaa';
+const storyId='100000000000000002'; // synthetic Story identity; no user media URL
+const username='fixture_story_owner';
 const location={
     origin:'https://www.instagram.com',
     href:'https://www.instagram.com/stories/'+username+'/'+storyId+'/',
@@ -54,7 +54,7 @@ const invalidHref=location.href;
 location.href='https://www.instagram.com/stories/highlights/17812345678/';
 assert.equal(anchor(story),null,
     'highlight reel without current story media ID must not guess an individual download');
-location.href='https://www.instagram.com/b_kkaaa/';
+location.href='https://www.instagram.com/fixture_story_owner/';
 assert.equal(anchor(story),null,'profile URL is not a single-Story media target');
 location.href=invalidHref;
 
@@ -131,6 +131,6 @@ assert.match(logs[0].line,/no safe visible region/);
 assert.match(src,/TAGGED_HYDRATION_LIMIT:\s*16\b/);
 assert.match(src,/hydrationAttempts\s*<\s*APP.TAGGED_HYDRATION_LIMIT/);
 assert.ok(!src.includes('TAGGED REST fallback requested'));
-assert.match(src,/profileDomMediaInfoFailureCode\(info,item,state.userId\)/);
-assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.109');
-console.log('v1.5.109: real Story URL SOLO visible without main/section; exact target, media positioning, no highlight guessing, scan mutex, TAGGED bounded recovery — PASS');
+assert.match(src,/profileDomMediaInfoFailureCode\(\s*info\s*,\s*item\s*,\s*state\.userId\s*\)/);
+assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.119');
+console.log('v1.5.119: real Story URL SOLO visible without main/section; exact target, media positioning, no highlight guessing, scan mutex, TAGGED bounded recovery — PASS');

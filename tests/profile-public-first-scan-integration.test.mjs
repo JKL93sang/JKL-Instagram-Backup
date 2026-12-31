@@ -73,7 +73,8 @@ function scenario({
         'scanAvatar', 'hydrateOwnedRootsDeep', 'logScanProfilerSummary',
         'ownedCount', 'globalGap', 'scanDownloadFingerprint',
         'capturePartialDownloadGrants', 'pathNorm', 'findAnchor', 'location',
-        'profileSurfaceOperationalSkip',
+        'profileSurfaceOperationalSkip','profileHistoricalRootAudit',
+        'reconcileNativeHydratedCarouselChildren',
         methods + '\nreturn { scanAll };'
     )(
         state, net, { username: { value:'jennnii97' } },
@@ -177,6 +178,14 @@ function scenario({
         () => !noTab,
         { pathname:'/jennnii97/' },
         () => false, // This fixture has no unresolved public/native union.
+        () => ({
+            historicalRootCount:0,historicalNativeProvenanceCount:0,
+            historicalDomOnlyCount:0,currentObservedRootCount:0,
+            historicRootsAbsentFromCurrent:0,historicNativeAbsent:0,
+            historicDomOnlyAbsent:0,currentUnresolvedDomCandidateIds:[],
+            numericCounterVsHistory:null,missing:[],
+        }),
+        () => {}, // No private carousel in this public one-POST fixture.
     );
     return {
         state, logs, statuses, phases, run: api.scanAll,
