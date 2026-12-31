@@ -57,8 +57,14 @@ const bootstrap=prod('verifiedBootstrapStoryForViewer',[
   x=>String(x||'').replace(/^highlight:/,''),normalizePk,isVideo,
   bestVideo,bestImage,storyAssetKey,storyItemAssetKeys);
 
-assert.equal(bootstrap(username,photoId,storyAssetKey(photoUrl))?.source,
+const positiveDiag={};
+assert.equal(bootstrap(username,photoId,storyAssetKey(photoUrl),positiveDiag)?.source,
   'HTML_BOOTSTRAP_VISIBLE_ONLY','same owner + exact visible photo accepted');
+assert.deepEqual(positiveDiag,{
+  scripts:1,markers:1,structuredReels:1,
+  ownerMatches:1,visibleMatches:1,distinctMatches:1,
+},'only bounded counts, no URL or identity in local diagnostic');
+assert.doesNotMatch(JSON.stringify(positiveDiag),/fixtureprofile|scontent|90000000001|token/);
 location.href='https://www.instagram.com/stories/'+username+'/'+videoId+'/';
 assert.equal(bootstrap(username,videoId,storyAssetKey(posterUrl))
   ?.reels[0].items[0].pk,videoId,
@@ -69,8 +75,13 @@ assert.equal(bootstrap(username,videoId,storyAssetKey(videoUrl))
 location.href='https://www.instagram.com/stories/'+username+'/'+photoId+'/';
 assert.equal(bootstrap('foreign',photoId,storyAssetKey(photoUrl)),null);
 assert.equal(bootstrap(username,'90000000003',storyAssetKey(photoUrl)),null);
-assert.equal(bootstrap(username,photoId,storyAssetKey(posterUrl)),null,
+const wrongAssetDiag={};
+assert.equal(bootstrap(username,photoId,storyAssetKey(posterUrl),wrongAssetDiag),null,
   'poster from another media cannot authorize a photo');
+assert.equal(wrongAssetDiag.ownerMatches,1);
+assert.equal(wrongAssetDiag.visibleMatches,0);
+assert.equal(wrongAssetDiag.distinctMatches,0);
+assert.equal(wrongAssetDiag.markers,1);
 assert.equal(bootstrap(username,photoId,''),null);
 
 const target={kind:'story',username,mediaId:photoId};
