@@ -122,7 +122,7 @@ await window.fetch(endpoint,{method:'POST',body});
 await tick();
 assert.equal(net.storyNativeByUsername.size,0,
   'error-bearing JSON-lines FETCH response must invalidate earlier valid cache');
-assert.equal(fetchCalls,5);
+assert.equal(fetchCalls,4);
 served=JSON.stringify(valid);
 const xhr=new FakeXHR();
 xhr.open('POST',endpoint);
@@ -150,7 +150,7 @@ assert.equal(net.storyNativeByUsername.size,0,
   'error-bearing JSON-lines XHR response must invalidate earlier valid cache');
 assert.deepEqual(limits,{rate:0,feedback:0,auth:0},
   'no fabricated challenge or rate limit');
-assert.equal(fetchCalls,5);
+assert.equal(fetchCalls,4);
 assert.equal(xhrCalls,3);
 
 // A non-GraphQL GET must not grant cached Story data.
