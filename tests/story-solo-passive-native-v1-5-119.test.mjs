@@ -72,6 +72,21 @@ assert.deepEqual(await resolver({kind:'story-viewer',username}),
   {pk:'999991',display_url:key,user:reel.user});
 assert.equal(outgoing,0,'even after media resolution no self-made GraphQL on SOLO');
 
+// Independent implementation shows both reel.user and reel.owner shapes.
+// Test the actual production capture and selection functions, not a mock fix.
+{
+  net.storyNativeByUsername.clear();
+  const nativeOwnerOnly=structuredClone(payload);
+  const ownerReel=nativeOwnerOnly.data.xdt_api__v1__feed__reels_media.reels_media[0];
+  ownerReel.owner=ownerReel.user;
+  delete ownerReel.user;
+  assert.equal(capture(nativeOwnerOnly,meta),true,'owner-only native reel must be accepted');
+  assert.deepEqual(await resolver({kind:'story-viewer',username}),
+    {pk:'999991',display_url:key,user:reel.user},
+    'exact owner alias remains correctly attributed');
+  assert.equal(outgoing,0,'owner-alias variant never sends an extra GraphQL request');
+  net.storyNativeByUsername.clear();
+}
 function scenario(label,mutate){
   net.storyNativeByUsername.clear();
   location.href='https://www.instagram.com/stories/'+username+'/';
@@ -85,6 +100,22 @@ scenario('wrong native query',(_d,m)=>m.friendly='UnrelatedGraphQL');
 scenario('wrong request owner',(_d,m)=>m.variables.reel_ids_arr=['888888']);
 scenario('extra requested profile',(_d,m)=>m.variables.reel_ids_arr.push('888888'));
 scenario('actual reel owner conflicts',d=>d.data.xdt_api__v1__feed__reels_media.reels_media[0].user.id='444444');
+scenario('reel.owner conflicts with reel.user',d=>{
+  d.data.xdt_api__v1__feed__reels_media.reels_media[0].owner=
+    {id:ownerId,username:'foreign'};
+});
+scenario('reel.owner ID conflicts despite correct username',d=>{
+  d.data.xdt_api__v1__feed__reels_media.reels_media[0].owner=
+    {id:'123456789',username};
+});
+scenario('child media owner differs from reel owner',d=>{
+  d.data.xdt_api__v1__feed__reels_media.reels_media[0].items[0].user=
+    {id:ownerId,username:'foreign'};
+});
+scenario('child owner ID conflicts with requested reel',d=>{
+  d.data.xdt_api__v1__feed__reels_media.reels_media[0].items[0].owner=
+    {id:'88888888',username};
+});
 scenario('viewer username mismatch',d=>d.data.xdt_api__v1__feed__reels_media.reels_media[0].user.username='someoneelse');
 scenario('missing username',d=>delete d.data.xdt_api__v1__feed__reels_media.reels_media[0].user.username);
 scenario('extra reel',d=>d.data.xdt_api__v1__feed__reels_media.reels_media.push(structuredClone(reel)));
@@ -127,4 +158,4 @@ assert.match(src, /STORY_REEL_NAMES\.has\(meta\.friendly\)[\s\S]*captureNativeSt
 assert.match(src, /label === 'SINGLE STORY viewer'/,
   'only SOLO path must use native cache; do not silently alter main scan/Highlights');
 assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.119');
-console.log('PASS: passive Story SOLO with 0 GraphQL replay; 13 mismatches + stale/route/challenge fail closed');
+console.log('PASS: passive Story SOLO with 0 GraphQL replay; 17 mismatches + owner-only native proof + stale/route/challenge fail closed');
