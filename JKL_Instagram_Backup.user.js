@@ -5108,7 +5108,8 @@
 
                             if (!knownProfileQuery &&
                                 !currentProfile() &&
-                                !nativeStoryRequestCandidate(m)) {
+                                !nativeStoryRequestCandidate(m) &&
+                                !HIGHLIGHT_TRAY_NAMES.has(m.friendly)) {
                                 return;
                             }
 
