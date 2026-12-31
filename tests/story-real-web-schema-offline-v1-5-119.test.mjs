@@ -39,14 +39,14 @@ const storyReelRoot=prod('storyReelRoot',['STORY_REEL_ROOT_KEY'])(
   'xdt_api__v1__feed__reels_media'
 );
 const capture=prod('captureNativeStoryReel',[
-  'STORY_REEL_NAMES','storyViewerRouteInfo','storyReelRoot','state',
+  'STORY_REEL_NAMES','storyActiveRouteInfo','storyReelRoot','state',
   'location','hiId','cleanUser','normalizePk','storyItemAssetKeys','net',
   'isVideo','bestVideo','bestImage','storyAssetKey'
 ])(new Set(['PolarisStoriesV3ReelPageStandaloneQuery']),route,storyReelRoot,state,
   location,x=>String(x||'').replace(/^highlight:/,''),cleanUser,normalizePk,
   storyItemAssetKeys,net,isVideo,bestVideo,bestImage,storyAssetKey);
 const verify=prod('verifiedNativeStoryForViewer',[
-  'cleanUser','storyViewerRouteInfo','location','net','state'
+  'cleanUser','storyActiveRouteInfo','location','net','state'
 ])(cleanUser,route,location,net,state);
 
 const mediaUrl='https://scontent.cdninstagram.com/v/t51.2885-15/photo-one.jpg?token=redacted';
@@ -79,7 +79,7 @@ assert.equal(verify(username)?.userId,userId);
 
 let nativeCalls=0,unexpectedNetwork=0;
 const fetchWebStoryReel=prod('fetchWebStoryReel',[
-  'storyViewerRouteInfo','verifiedNativeStoryForViewer','location','net',
+  'storyActiveRouteInfo','verifiedNativeStoryForViewer','location','net',
   'APP','webRelayGql','storyReelsFromPayload','STORY_REEL_ROOT_KEY'
 ])(route,verify,location,net,{STORY_REEL_FALLBACK_DOC:''},
   async()=>{unexpectedNetwork++;throw Error('UNEXPECTED GRAPHQL');},
@@ -94,7 +94,7 @@ const document={querySelectorAll:()=>[{
 const storyVisibleAssetKey=prod('storyVisibleAssetKey',
   ['window','document','storyAssetKey'])(window,document,storyAssetKey);
 const resolveStoryViewerItem=prod('resolveStoryViewerItem',[
-  'storyViewerRouteInfo','location','storyVisibleAssetKey',
+  'storyActiveRouteInfo','location','storyVisibleAssetKey',
   'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage',
   'storyAssetKey','cleanUser'
