@@ -33,22 +33,21 @@ const bestImage=prod('bestImage')();
 const bestVideo=prod('bestVideo')();
 const isVideo=prod('isVideo')();
 const storyAssetKey=prod('storyAssetKey')();
-const storyItemAssetKeys=prod('storyItemAssetKeys')(
-  'storyAssetKey','bestVideo','bestImage'
-)(storyAssetKey,bestVideo,bestImage);
-const storyReelRoot=prod('storyReelRoot')('STORY_REEL_ROOT_KEY')(
+const storyItemAssetKeys=prod('storyItemAssetKeys',
+  ['storyAssetKey','bestVideo','bestImage'])(storyAssetKey,bestVideo,bestImage);
+const storyReelRoot=prod('storyReelRoot',['STORY_REEL_ROOT_KEY'])(
   'xdt_api__v1__feed__reels_media'
 );
-const capture=prod('captureNativeStoryReel')(
+const capture=prod('captureNativeStoryReel',[
   'STORY_REEL_NAMES','storyViewerRouteInfo','storyReelRoot','state',
   'location','hiId','cleanUser','normalizePk','storyItemAssetKeys','net',
   'isVideo','bestVideo','bestImage','storyAssetKey'
-)(new Set(['PolarisStoriesV3ReelPageStandaloneQuery']),route,storyReelRoot,state,
+])(new Set(['PolarisStoriesV3ReelPageStandaloneQuery']),route,storyReelRoot,state,
   location,x=>String(x||'').replace(/^highlight:/,''),cleanUser,normalizePk,
   storyItemAssetKeys,net,isVideo,bestVideo,bestImage,storyAssetKey);
-const verify=prod('verifiedNativeStoryForViewer')(
+const verify=prod('verifiedNativeStoryForViewer',[
   'cleanUser','storyViewerRouteInfo','location','net','state'
-)(cleanUser,route,location,net,state);
+])(cleanUser,route,location,net,state);
 
 const mediaUrl='https://scontent.cdninstagram.com/v/t51.2885-15/photo-one.jpg?token=redacted';
 const videoUrl='https://scontent.cdninstagram.com/v/t50.2886-16/video-two.mp4?token=redacted';
@@ -79,10 +78,10 @@ assert.equal(capture(nativePayload,meta),true,'realistic Web native JSON is acce
 assert.equal(verify(username)?.userId,userId);
 
 let nativeCalls=0,unexpectedNetwork=0;
-const fetchWebStoryReel=prod('fetchWebStoryReel')(
+const fetchWebStoryReel=prod('fetchWebStoryReel',[
   'storyViewerRouteInfo','verifiedNativeStoryForViewer','location','net',
   'APP','webRelayGql','storyReelsFromPayload','STORY_REEL_ROOT_KEY'
-)(route,verify,location,net,{STORY_REEL_FALLBACK_DOC:''},
+])(route,verify,location,net,{STORY_REEL_FALLBACK_DOC:''},
   async()=>{unexpectedNetwork++;throw Error('UNEXPECTED GRAPHQL');},
   ()=>{nativeCalls++;return null;},'xdt_api__v1__feed__reels_media');
 const window={innerWidth:1350,innerHeight:900};
@@ -92,14 +91,14 @@ const document={querySelectorAll:()=>[{
   tagName:'IMG',currentSrc:shown,src:shown,
   closest:()=>null,getBoundingClientRect:rect
 }]};
-const storyVisibleAssetKey=prod('storyVisibleAssetKey')(
-  'window','document','storyAssetKey')(window,document,storyAssetKey);
-const resolveStoryViewerItem=prod('resolveStoryViewerItem')(
+const storyVisibleAssetKey=prod('storyVisibleAssetKey',
+  ['window','document','storyAssetKey'])(window,document,storyAssetKey);
+const resolveStoryViewerItem=prod('resolveStoryViewerItem',[
   'storyViewerRouteInfo','location','storyVisibleAssetKey',
   'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage',
   'storyAssetKey'
-)(route,location,storyVisibleAssetKey,verify,state,fetchWebStoryReel,x=>String(x),
+])(route,location,storyVisibleAssetKey,verify,state,fetchWebStoryReel,x=>String(x),
   normalizePk,storyItemAssetKeys,()=>{},isVideo,bestVideo,bestImage,storyAssetKey);
 let selected=await resolveStoryViewerItem({kind:'story-viewer',username});
 assert.equal(normalizePk(selected),'900001001');
@@ -111,10 +110,10 @@ assert.equal(normalizePk(selected),'900001002','video selection from same Web na
 assert.equal(bestVideo(selected),videoUrl);
 assert.equal(unexpectedNetwork,0,'neither visible slide triggers synthetic GraphQL');
 
-const standaloneUnits=prod('standaloneUnits')(
+const standaloneUnits=prod('standaloneUnits',[
   'normalizePk','rootKind','cleanUser','currentProfile','state','isVideo',
   'bestVideo','bestImage','standaloneFilename'
-)(normalizePk,(_x,forced)=>forced,cleanUser,()=>'',state,isVideo,
+])(normalizePk,(_x,forced)=>forced,cleanUser,()=>'',state,isVideo,
   bestVideo,bestImage,(_user,_kind,_time,id,ext)=>id+'.'+ext);
 assert.equal(standaloneUnits(selected,'STORY','900001002')[0].ext,'mp4');
 shown=mediaUrl;
