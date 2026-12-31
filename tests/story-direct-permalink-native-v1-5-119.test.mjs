@@ -90,10 +90,10 @@ const fetchWebStoryReel=prod('fetchWebStoryReel',[
 let visible=storyAssetKey(photoUrl),logged=[];
 const resolver=prod('resolveStoryViewerItem',[
   'storyActiveRouteInfo','location','storyVisibleAssetKey',
-  'verifiedNativeStoryForViewer','state','fetchWebStoryReel','hiId',
+  'verifiedNativeStoryForViewer','verifiedBootstrapStoryForViewer','state','fetchWebStoryReel','hiId',
   'normalizePk','storyItemAssetKeys','log','isVideo','bestVideo','bestImage',
   'storyAssetKey','cleanUser'
-])(active,location,()=>visible,verify,state,fetchWebStoryReel,x=>String(x),
+ ])(active,location,()=>visible,verify,()=>null,state,fetchWebStoryReel,x=>String(x),
   normalizePk,storyItemAssetKeys,(...x)=>logged.push(x),
   isVideo,bestVideo,bestImage,storyAssetKey,cleanUser);
 const target={kind:'story',username,route:'story',mediaId:photoId,key:'story:'+photoId};
