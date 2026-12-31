@@ -2,7 +2,7 @@
 // @name         JKL Instagram Backup
 // @namespace    https://jkl.local/
 // @version      1.5.120
-// @description  DRAFT v1.5.120: one-click Story visible-CDN fallback when native data are absent; never archive-complete.
+// @description  v1.5.120: native and HTML-first Story SOLO with visible CDN fallback; offline-qualified, live unverified.
 // @author       JKL
 // @homepageURL  https://github.com/JKL93sang/JKL-Instagram-Backup
 // @supportURL   https://github.com/JKL93sang/JKL-Instagram-Backup/issues
