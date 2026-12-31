@@ -93,7 +93,7 @@ const singleDownloadState={
   busy:new Set(),eventsInstalled:false,lastOverlayDiagnostic:''
 };
 const log=[],statuses=[],saved=[],resolved=[];
-let unplannedRequests=0;
+let unplannedRequests=0,mode='native',fallbackLookups=0;
 const download=prod('downloadSingleTarget',[
   'state','singleDownloadState','status','log','fetchStandaloneMediaInfo',
   'resolveStoryViewerItem','visibleStoryDomUnit','normalizePk','standaloneUnits',
@@ -101,15 +101,29 @@ const download=prod('downloadSingleTarget',[
 ])(state,singleDownloadState,(...args)=>statuses.push(args),
   (...args)=>log.push(args),
   async()=>{unplannedRequests++;throw Error('UNEXPECTED media-info');},
-  async target=>{resolved.push(target);return {pk:storyId};},
-  ()=>{throw Error('UNEXPECTED fallback');},
+  async target=>{
+    resolved.push(target);
+    if(mode==='missing')
+      throw Error('SINGLE STORY: aucune Story native vérifiée pour le lecteur ; aucune requête Instagram supplémentaire effectuée.');
+    if(mode==='contradiction')
+      throw Error('SINGLE STORY: identité du compte contradictoire.');
+    return {pk:storyId};
+  },
+  target=>{
+    fallbackLookups++;
+    assert.deepEqual(target,{kind:'story-viewer',route:'story',username,
+      mediaId:'',shortcode:'',key:'story-viewer:'+username});
+    return {id:'',visibleOnly:true,type:'STORY',username,
+      url:'https://scontent.cdninstagram.com/v/a/visible.jpg',
+      filename:'STORY VISIBLE NON INDEXEE.jpg',ext:'jpg'};
+  },
   x=>String(x?.pk||x?.id||''),
   (item,type,id)=>{
     assert.equal(item.pk,storyId);assert.equal(type,'STORY');
     assert.equal(id,storyId);
     return [{id:storyId,type:'STORY',url:'https://scontent.cdninstagram.com/v/a/example.jpg'}];
   },
-  async()=>{throw Error('UNEXPECTED visible-only download');},
+  async file=>{assert.equal(file.visibleOnly,true);saved.push(file);},
   async file=>{saved.push(file);},
   async()=>{}, {DOWNLOAD_DELAY:0},()=>{});
 const refresh=prod('refreshCurrentDownloadButton',[
@@ -172,14 +186,35 @@ assert.equal(state.downloading,false);
 assert.ok(log.some(x=>String(x[0]).includes('Single download requested: kind=story-viewer')));
 assert.ok(log.some(x=>String(x[0]).includes('Single download: story affichée')));
 
+// Same actual top-right click enters the visible-only fallback when
+// the Story resolver has NO native or HTML proof. No API and no fake PK.
+mode='missing';
+refresh();
+window.listeners.get('click').fn(event);
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(saved.length,2,'a single click reaches visible-only fallback');
+assert.equal(saved[1].visibleOnly,true);
+assert.equal(saved[1].id,'');
+assert.equal(fallbackLookups,1);
+assert.equal(unplannedRequests,0);
+
+// A contradictory owner remains a hard failure, NEVER a DOM fallback.
+mode='contradiction';
+refresh();
+window.listeners.get('click').fn(event);
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(saved.length,2);
+assert.equal(fallbackLookups,1);
+assert.ok(log.some(x=>String(x[0]).includes('identité du compte contradictoire')));
+
 // Stale button after navigation must be rejected, never substituted with
 // a different Story from a new URL.
 location.href='https://www.instagram.com/stories/'+username+'/'+storyId+'/';
 assert.equal(targetButton(button),null);
 window.listeners.get('click').fn(event);
 await new Promise(resolve=>setImmediate(resolve));
-assert.equal(saved.length,1,'stale viewer button cannot trigger a new transfer');
+assert.equal(saved.length,2,'stale viewer button cannot trigger a new transfer');
 assert.ok(log.some(x=>String(x[0]).includes('click ignored')));
 assert.equal(unplannedRequests,0);
 
-console.log('PASS production TOP-RIGHT Story overlay insertion+dataset+delegated click+single controller+stale-route refusal, no network');
+console.log('PASS real source TOP-RIGHT Story overlay: native, visible-only fallback, identity contradiction and stale-route refusal; zero network');
