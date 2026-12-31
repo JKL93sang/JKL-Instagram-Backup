@@ -145,6 +145,6 @@ assert.equal(saved[0].ext,'mp4');
 assert.equal(saved[0].id,'');
 assert.equal(apiCalls,0);
 assert.equal(normalRetries,0);
-assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.120');
+assert.equal(src.match(/@version\s+([0-9.]+)/)?.[1],'1.5.121');
 
 console.log('PASS production Story SOLO explicit visible CDN fallback: photo/video, no invented media ID, zero API/retry, 13+ refusal and route cases');
