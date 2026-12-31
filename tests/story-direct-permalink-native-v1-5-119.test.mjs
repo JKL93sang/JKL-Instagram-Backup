@@ -61,6 +61,27 @@ const meta={friendly:'PolarisStoriesV3ReelPageStandaloneQuery',
   variables:{reel_ids_arr:[uid]}};
 assert.equal(capture(native,meta),true,'native Story responses must be observed on numeric story paths');
 assert.equal(verify(username)?.userId,uid);
+
+// Native first-party Story preloads on an already authenticated profile
+// can be reused by its scanner, but NOT if account identity disagrees.
+const profileCapture=prod('captureNativeStoryReel',[
+  'nativeStoryRequestCandidate','storyActiveRouteInfo','storyReelRoot','state',
+  'location','hiId','cleanUser','normalizePk','storyItemAssetKeys','net',
+  'isVideo','bestVideo','bestImage','storyAssetKey','currentProfile'
+])(candidate,active,storyReelRoot,state,location,x=>String(x),cleanUser,normalizePk,
+  storyItemAssetKeys,net,isVideo,bestVideo,bestImage,storyAssetKey,()=>username);
+location.href='https://www.instagram.com/'+username+'/';
+net.storyNativeByUsername.clear();
+assert.equal(profileCapture(native,meta),true,
+  'same-account first-party PROFILE Story preload can be captured without any request');
+net.storyNativeByUsername.clear();
+state.userId='12345';
+assert.equal(profileCapture(native,meta),false,
+  'profile preload with mismatched user ID must be rejected');
+assert.equal(net.storyNativeByUsername.size,0);
+state.userId=uid;
+location.href='https://www.instagram.com/stories/'+username+'/'+photoId+'/';
+assert.equal(capture(native,meta),true,'after return to viewer, exact Story must still be captured');
 let calls=0;
 const fetchWebStoryReel=prod('fetchWebStoryReel',[
   'storyActiveRouteInfo','verifiedNativeStoryForViewer','location',
