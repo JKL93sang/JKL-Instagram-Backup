@@ -17612,6 +17612,14 @@
         if (!visible.length || visible[0].score<=0 ||
             (visible.length>1 && visible[1].score>=visible[0].score*.62))
             return null;
+        // A central blob-backed video can be covered by a larger still
+        // image/background. Never download that image as the playing video.
+        if (visible.some(x=>{
+            if (x.type!=='video' || x.score < visible[0].score*.30)
+                return false;
+            const source=String(x.el.currentSrc||x.el.src||'');
+            return source.startsWith('blob:') || (!storyAssetKey(source) && !!source);
+        })) return null;
         const {el,type}=visible[0];
         if (!['img','video'].includes(type)) return null;
         // Never reinterpret a blob-backed video as a photo merely because
