@@ -17554,10 +17554,21 @@
         if(!finalRoute || finalRoute.username.toLowerCase()!==username.toLowerCase() ||
             (storyVisibleAssetKey()!==visibleBefore))
             throw new Error('SINGLE STORY: le lecteur a changé avant le téléchargement.');
-        // A proven reel.owner is a valid native owner fallback.
+        // Web Story items may carry only user.pk, while the verified
+        // reel.user / reel.owner holds the username. Merge only the
+        // already cross-checked native owner; never guess attribution.
         const verifiedOwner = reel.user || reel.owner;
-        return selected.user || !verifiedOwner
-            ? selected : {...selected, user:verifiedOwner};
+        if (!verifiedOwner) return selected;
+        const itemUser = selected.user && typeof selected.user === 'object'
+            ? selected.user : {};
+        return {
+            ...selected,
+            user: {
+                ...verifiedOwner,
+                ...itemUser,
+                username: cleanUser(verifiedOwner.username || itemUser.username || ''),
+            },
+        };
     }
 
     async function downloadSingleTarget(
